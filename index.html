@@ -96,6 +96,9 @@
       };
     }
 
+    // Estados de una consulta confirmada
+    const ESTADOS_REGISTRO = { confirmada: 'Confirmada', baja: 'Dada de baja' };
+
     // Sectores (a qué se dedica el negocio). Lista cerrada.
     const SECTORES = ['Gastronomía', 'Comercio', 'Salud y bienestar', 'Turismo',
                     'Servicios profesionales', 'Educación', 'Tecnología', 'Otro'];
@@ -251,6 +254,78 @@
           };
         },
 
+        // Corregir una consulta confirmada: crea un AJUSTE vinculado y vuelve a comprobar todo
+        CORREGIR_REGISTRO(estado, datos, reloj) {
+          const i = estado.registros.findIndex((r) => r.id === datos.registroId);
+          if (i < 0) return fallo('REGISTRO_INEXISTENTE', 'Esa consulta no existe.');
+          const r = estado.registros[i];
+          if (r.estado !== 'confirmada') return fallo('REGISTRO_NO_EDITABLE', 'Solo se pueden corregir consultas confirmadas (esta está «' + (ESTADOS_REGISTRO[r.estado] || r.estado) + '»).');
+          if ((r.revision || 1) !== datos.revision) {
+            return fallo('REVISION_DESACTUALIZADA', 'Esta consulta cambió mientras la editabas. Cierra el formulario y vuelve a abrirlo para ver la versión actual.');
+          }
+          const motivo = String(datos.motivo || '').trim();
+          if (motivo.length < 5) return fallo('MOTIVO_OBLIGATORIO', 'Escribe el motivo de la corrección (mínimo 5 caracteres).', { motivo: 'Escribe el motivo (mínimo 5 caracteres).' });
+
+          // Valores nuevos (solo campos permitidos)
+          const permitidos = ['nombre', 'sector', 'mes', 'comentario'];
+          const nuevos = { ...r.datos };
+          permitidos.forEach((c) => { if (datos.cambios && datos.cambios[c] !== undefined) nuevos[c] = c === 'sector' || c === 'mes' ? datos.cambios[c] : String(datos.cambios[c]).trim(); });
+          const cambios = {};
+          permitidos.forEach((c) => { if ((nuevos[c] || '') !== (r.datos[c] || '')) cambios[c] = { antes: r.datos[c] || '', despues: nuevos[c] || '' }; });
+          if (Object.keys(cambios).length === 0) return fallo('SIN_CAMBIOS', 'No hay ningún cambio que guardar.');
+
+          // Revalidar TODO con los cupos como quedarían sin esta consulta
+          const cuposSinEsta = estado.cupos.map((c) => (c.mes === r.datos.mes ? { ...c, ocupados: Math.max(0, c.ocupados - 1) } : c));
+          const errores = validarDatosConsulta(nuevos, cuposSinEsta);
+          if (Object.keys(errores).length > 0) return fallo('DATOS_INVALIDOS', 'No se guardó la corrección: ' + Object.values(errores).join(' '), errores);
+
+          const ahora = reloj.ahora();
+          const ajuste = { id: reloj.nuevoId('aj'), fecha: ahora, motivo, cambios, revisionAnterior: r.revision || 1 };
+          const describir = (c, v) => (c === 'mes' ? nombreMes(v) : (v || '(vacío)'));
+          const resumenCambios = Object.entries(cambios).map(([c, v]) => c + ': ' + describir(c, v.antes) + ' → ' + describir(c, v.despues)).join('; ');
+          const registro = {
+            ...r,
+            datosOriginales: r.datosOriginales || r.datos,   // lo original se conserva siempre
+            datos: nuevos,                                     // valores vigentes
+            ajustes: [...(r.ajustes || []), ajuste],
+            historial: [...(r.historial || []), { fecha: ahora, accion: 'Corrección (' + resumenCambios + '). Motivo: ' + motivo }],
+            revision: (r.revision || 1) + 1,
+          };
+          // Mover el cupo si cambió el mes
+          let cupos = estado.cupos;
+          if (cambios.mes) {
+            cupos = cupos.map((c) => {
+              if (c.mes === cambios.mes.antes) return { ...c, ocupados: Math.max(0, c.ocupados - 1) };
+              if (c.mes === cambios.mes.despues) return { ...c, ocupados: c.ocupados + 1 };
+              return c;
+            });
+          }
+          const registros = estado.registros.slice(); registros[i] = registro;
+          return { estado: { ...estado, registros, cupos }, resultado: { registroId: r.id, ajusteId: ajuste.id, revision: registro.revision } };
+        },
+
+        // Dar de baja: no se borra; conserva código e historial y libera su cupo
+        DAR_DE_BAJA(estado, datos, reloj) {
+          const i = estado.registros.findIndex((r) => r.id === datos.registroId);
+          if (i < 0) return fallo('REGISTRO_INEXISTENTE', 'Esa consulta no existe.');
+          const r = estado.registros[i];
+          if (r.estado === 'baja') return fallo('YA_DADA_DE_BAJA', 'Esta consulta ya estaba dada de baja.');
+          if ((r.revision || 1) !== datos.revision) {
+            return fallo('REVISION_DESACTUALIZADA', 'Esta consulta cambió mientras la revisabas. Vuelve a abrirla para ver la versión actual.');
+          }
+          const motivo = String(datos.motivo || '').trim();
+          if (motivo.length < 5) return fallo('MOTIVO_OBLIGATORIO', 'Escribe el motivo de la baja (mínimo 5 caracteres).', { motivo: 'Escribe el motivo (mínimo 5 caracteres).' });
+          const ahora = reloj.ahora();
+          const registro = {
+            ...r, estado: 'baja', fechaBaja: ahora, motivoBaja: motivo,
+            historial: [...(r.historial || []), { fecha: ahora, accion: 'Dada de baja. Motivo: ' + motivo + '. Se liberó el cupo de ' + nombreMes(r.datos.mes) + '.' }],
+            revision: (r.revision || 1) + 1,
+          };
+          const cupos = estado.cupos.map((c) => (c.mes === r.datos.mes ? { ...c, ocupados: Math.max(0, c.ocupados - 1) } : c));
+          const registros = estado.registros.slice(); registros[i] = registro;
+          return { estado: { ...estado, registros, cupos }, resultado: { registroId: r.id, revision: registro.revision } };
+        },
+
         // SOLO PARA LA DEMO: sube todos los precios un porcentaje y crea una versión nueva del catálogo.
         // (Se reemplazará por el editor de configuración.)
         DEMO_CAMBIO_PRECIOS(estado, datos) {
@@ -307,6 +382,8 @@
               mes: formulario.mes, comentario: (formulario.comentario || '').trim(),
             },
             historial: [{ fecha: ahora, accion: 'Consulta confirmada' }],
+            revision: 1,     // sube en 1 con cada corrección o baja
+            ajustes: [],     // correcciones vinculadas (no reescriben lo anterior)
           };
           return {
             estado: {
@@ -451,6 +528,8 @@
           }
           if (!r.datos || !esTexto(r.datos.nombre) || !/^\d{4}-\d{2}$/.test(r.datos.mes || '')) p.push(n + ': faltan datos del emprendimiento o del mes.');
           if (!esEntero(r.versionCatalogo, 1)) p.push(n + ': falta la versión del catálogo.');
+          if (!ESTADOS_REGISTRO[r.estado]) p.push(n + ': estado no válido.');
+          if (r.revision !== undefined && !esEntero(r.revision, 1)) p.push(n + ': revisión no válida.');
         });
       }
 
@@ -969,6 +1048,43 @@
       );
     }
 
+    /* =========================================================
+       BANDEJA DEL ESTUDIO: filtros y resumen (funciones puras)
+       El resumen se calcula SIEMPRE sobre la misma lista filtrada que se ve,
+       para que cuadren.
+       ========================================================= */
+
+    // Fecha local AAAA-MM-DD de un instante guardado
+    function diaLocal(iso) {
+      const f = new Date(iso);
+      return f.getFullYear() + '-' + String(f.getMonth() + 1).padStart(2, '0') + '-' + String(f.getDate()).padStart(2, '0');
+    }
+    function fechaHora(iso) {
+      return new Intl.DateTimeFormat('es-CL', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(iso));
+    }
+    // Quita tildes y mayúsculas para buscar («cafe» encuentra «Café»)
+    function normalizar(t) { return String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase(); }
+
+    function filtrarRegistros(registros, { busqueda = '', desde = '', hasta = '', estado = 'todas' } = {}) {
+      const q = normalizar(busqueda.trim());
+      return registros.filter((r) => {
+        if (estado !== 'todas' && r.estado !== estado) return false;
+        const dia = diaLocal(r.fecha);
+        if (desde && dia < desde) return false;
+        if (hasta && dia > hasta) return false;
+        if (q && !normalizar(r.codigo).includes(q) && !normalizar(r.datos.nombre).includes(q)) return false;
+        return true;
+      });
+    }
+
+    // Resumen de una lista. Si no hay datos, total y promedio son null (se muestra «—», nunca 0).
+    function resumenRegistros(lista) {
+      const cantidad = lista.length;
+      if (cantidad === 0) return { cantidad: 0, total: null, promedio: null };
+      const total = lista.reduce((t, r) => t + r.total, 0);
+      return { cantidad, total, promedio: Math.round(total / cantidad) };
+    }
+
     // WhatsApp del estudio. Vacío = la persona elige a quién enviarlo.
     // Cuando el estudio tenga su número, ponerlo aquí con código de país y sin «+» ni espacios, ej.: '56912345678'
     const WHATSAPP_ESTUDIO = '';
@@ -1064,6 +1180,246 @@
     }
 
     // Pie de página
+    // Pantalla interna: bandeja de registros del estudio
+    // Formulario de corrección o baja dentro del detalle (sin pantalla nueva)
+    function AccionesRegistro({ registro, cupos, alEnviar }) {
+      const [modo, setModo] = React.useState(null); // null | 'corregir' | 'baja'
+      const [revision, setRevision] = React.useState(null);
+      const [form, setForm] = React.useState(null);
+      const [motivo, setMotivo] = React.useState('');
+      const [error, setError] = React.useState('');
+      const [hecho, setHecho] = React.useState('');
+      const campo = 'mt-1 w-full min-h-[44px] px-3 bg-white border-2 border-tinta text-base outline-none focus:border-acento';
+
+      function abrir(m) {
+        setModo(m); setRevision(registro.revision || 1); setError(''); setHecho(''); setMotivo('');
+        setForm({ nombre: registro.datos.nombre, sector: registro.datos.sector, mes: registro.datos.mes, comentario: registro.datos.comentario || '' });
+      }
+      function cerrar() { setModo(null); setError(''); }
+
+      // Vista previa de los cambios
+      const etiquetas = { nombre: 'Emprendimiento', sector: 'Sector', mes: 'Mes de inicio', comentario: 'Comentario' };
+      const mostrar = (c, v) => (c === 'mes' ? nombreMes(v) : (v || '(vacío)'));
+      const cambios = form ? Object.keys(etiquetas).filter((c) => (String(form[c] || '').trim()) !== (registro.datos[c] || '')) : [];
+
+      function guardar() {
+        const r = modo === 'corregir'
+          ? alEnviar('CORREGIR_REGISTRO', { registroId: registro.id, revision, cambios: form, motivo })
+          : alEnviar('DAR_DE_BAJA', { registroId: registro.id, revision, motivo });
+        if (!r.ok) { setError(r.error.mensaje); return; }
+        setHecho(modo === 'corregir' ? 'Corrección guardada como ajuste. Lo original se conserva.' : 'Consulta dada de baja. Se liberó su cupo.');
+        setModo(null);
+      }
+
+      if (registro.estado !== 'confirmada') return null;
+      return (
+        <div className="mt-5">
+          {!modo && (
+            <div className="flex flex-wrap gap-2">
+              <button type="button" onClick={() => abrir('corregir')} className="min-h-[44px] px-4 border-2 border-tinta font-medium hover:bg-tinta hover:text-papel">Corregir</button>
+              <button type="button" onClick={() => abrir('baja')} className="min-h-[44px] px-4 border-2 border-tinta font-medium hover:bg-tinta hover:text-papel">Dar de baja</button>
+            </div>
+          )}
+          {hecho && !modo && <p role="status" className="mt-2 text-sm text-acento font-medium">{hecho}</p>}
+
+          {modo && form && (
+            <div className="border-2 border-tinta bg-white p-4">
+              <p className="font-titulo font-bold text-lg">{modo === 'corregir' ? 'Corregir ' + registro.codigo : 'Dar de baja ' + registro.codigo}</p>
+              {modo === 'corregir' ? (
+                <>
+                  <p className="mt-1 text-xs text-tinta/60">Los servicios y precios no se cambian: son los aplicados al confirmar.</p>
+                  <label className="block mt-3 text-sm font-medium">Emprendimiento
+                    <input value={form.nombre} maxLength={LIMITES.nombreMax} onChange={(e) => setForm({ ...form, nombre: e.target.value })} className={campo} />
+                  </label>
+                  <label className="block mt-3 text-sm font-medium">Sector
+                    <select value={form.sector} onChange={(e) => setForm({ ...form, sector: e.target.value })} className={campo}>
+                      {SECTORES.map((x) => <option key={x} value={x}>{x}</option>)}
+                    </select>
+                  </label>
+                  <label className="block mt-3 text-sm font-medium">Mes de inicio
+                    <select value={form.mes} onChange={(e) => setForm({ ...form, mes: e.target.value })} className={campo}>
+                      {cupos.map((c) => {
+                        const actual = c.mes === registro.datos.mes;
+                        const libres = cuposLibres(c) + (actual ? 1 : 0); // su propio cupo cuenta como libre
+                        return <option key={c.mes} value={c.mes} disabled={libres === 0}>
+                          {nombreMes(c.mes)} · {actual ? 'mes actual' : (libres === 0 ? 'Completo' : libres === 1 ? 'Último cupo' : 'Quedan ' + libres + ' cupos')}
+                        </option>;
+                      })}
+                    </select>
+                  </label>
+                  <label className="block mt-3 text-sm font-medium">Comentario
+                    <textarea rows={2} maxLength={LIMITES.comentarioMax} value={form.comentario} onChange={(e) => setForm({ ...form, comentario: e.target.value })} className={campo + ' py-2'} />
+                  </label>
+                </>
+              ) : (
+                <p className="mt-1 text-sm">La consulta no se borra: queda como «Dada de baja», conserva su código e historial y libera el cupo de {nombreMes(registro.datos.mes)}.</p>
+              )}
+              <label className="block mt-3 text-sm font-medium">Motivo *
+                <input value={motivo} onChange={(e) => setMotivo(e.target.value)} placeholder={modo === 'corregir' ? 'Ej.: el cliente pidió empezar en febrero' : 'Ej.: el cliente desistió'} className={campo} />
+              </label>
+
+              {modo === 'corregir' && (
+                <div className="mt-3 text-sm">
+                  <p className="text-xs uppercase tracking-widest text-tinta/60">Vista previa</p>
+                  {cambios.length === 0 ? <p className="text-tinta/60">Todavía no hay cambios.</p> : (
+                    <ul className="mt-1 space-y-1">
+                      {cambios.map((c) => <li key={c}><span className="font-medium">{etiquetas[c]}:</span> {mostrar(c, registro.datos[c])} → <span className="font-semibold">{mostrar(c, String(form[c]).trim())}</span></li>)}
+                    </ul>
+                  )}
+                </div>
+              )}
+
+              {error && <p role="alert" className="mt-3 p-3 border-2 border-red-600 bg-red-50 text-red-800 text-sm font-medium">{error}</p>}
+              <div className="mt-4 flex flex-col sm:flex-row gap-2">
+                <button type="button" onClick={guardar} className="min-h-[44px] px-4 bg-tinta text-papel font-bold hover:bg-acento hover:text-tinta">
+                  {modo === 'corregir' ? 'Guardar corrección' : 'Confirmar baja'}
+                </button>
+                <button type="button" onClick={cerrar} className="min-h-[44px] px-4 border-2 border-tinta font-medium">Cancelar</button>
+              </div>
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    function PantallaBandeja({ registros, cupos, alEnviar, irA }) {
+      const [filtros, setFiltros] = React.useState({ busqueda: '', desde: '', hasta: '', estado: 'todas' });
+      const [abierto, setAbierto] = React.useState(null);
+      const cambiarFiltro = (campo, valor) => setFiltros((f) => ({ ...f, [campo]: valor }));
+      // Más recientes primero
+      const lista = filtrarRegistros(registros, filtros).slice().sort((a, b) => (a.fecha < b.fecha ? 1 : -1));
+      const resumen = resumenRegistros(lista);
+      const hayFiltros = filtros.busqueda || filtros.desde || filtros.hasta || filtros.estado !== 'todas';
+      const nombreArea = (id) => (AREAS.find((a) => a.id === id) || {}).nombre || id;
+      const campo = 'mt-1 w-full min-h-[44px] px-3 bg-white border-2 border-tinta text-base outline-none focus:border-acento';
+
+      return (
+        <main className="px-4 sm:px-8 pt-28 pb-16 min-h-[70vh]">
+          <div className="max-w-5xl mx-auto">
+            <p className="font-titulo text-sm uppercase tracking-[0.25em] text-acento">Uso interno del estudio · demo</p>
+            <h1 className="mt-2 font-titulo font-bold text-4xl sm:text-5xl tracking-tight leading-none">Bandeja de registros</h1>
+            <p className="mt-3 text-sm text-tinta/70">Consultas confirmadas desde el catálogo. En la versión real, esta pantalla requeriría iniciar sesión.</p>
+
+            {/* Filtros */}
+            <div className="mt-8 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+              <label className="text-sm font-medium lg:col-span-2">Buscar
+                <input type="search" value={filtros.busqueda} onChange={(e) => cambiarFiltro('busqueda', e.target.value)}
+                       placeholder="Código o emprendimiento" className={campo} />
+              </label>
+              <label className="text-sm font-medium">Estado
+                <select value={filtros.estado} onChange={(e) => cambiarFiltro('estado', e.target.value)} className={campo}>
+                  <option value="todas">Todas</option>
+                  <option value="confirmada">Confirmadas</option>
+                  <option value="baja">Dadas de baja</option>
+                </select>
+              </label>
+              <div className="grid grid-cols-2 gap-2 sm:col-span-2 lg:col-span-2">
+                <label className="text-sm font-medium">Desde
+                  <input type="date" value={filtros.desde} max={filtros.hasta || undefined} onChange={(e) => cambiarFiltro('desde', e.target.value)} className={campo + ' px-2'} />
+                </label>
+                <label className="text-sm font-medium">Hasta
+                  <input type="date" value={filtros.hasta} min={filtros.desde || undefined} onChange={(e) => cambiarFiltro('hasta', e.target.value)} className={campo + ' px-2'} />
+                </label>
+              </div>
+            </div>
+            {hayFiltros && (
+              <button type="button" onClick={() => setFiltros({ busqueda: '', desde: '', hasta: '', estado: 'todas' })}
+                      className="mt-2 min-h-[44px] text-sm font-medium underline underline-offset-4 hover:text-acento">
+                Quitar filtros
+              </button>
+            )}
+
+            {/* Resumen de lo filtrado */}
+            <dl className="mt-6 grid sm:grid-cols-3 border-2 border-tinta bg-white" aria-label="Resumen de las consultas mostradas">
+              <div className="px-4 py-3 flex items-baseline justify-between gap-3 border-b sm:border-b-0 sm:border-r sm:block border-tinta">
+                <dt className="text-[11px] uppercase tracking-widest text-tinta/60">Consultas</dt>
+                <dd className="sm:mt-1 font-titulo font-bold text-2xl">{resumen.cantidad}</dd>
+              </div>
+              <div className="px-4 py-3 flex items-baseline justify-between gap-3 border-b sm:border-b-0 sm:border-r sm:block border-tinta">
+                <dt className="text-[11px] uppercase tracking-widest text-tinta/60">Total estimado</dt>
+                <dd className="sm:mt-1 font-titulo font-bold text-2xl whitespace-nowrap">{resumen.total === null ? '—' : formatoCLP(resumen.total)}</dd>
+              </div>
+              <div className="px-4 py-3 flex items-baseline justify-between gap-3 sm:block">
+                <dt className="text-[11px] uppercase tracking-widest text-tinta/60">Promedio por consulta</dt>
+                <dd className="sm:mt-1 font-titulo font-bold text-2xl whitespace-nowrap">{resumen.promedio === null ? '—' : formatoCLP(resumen.promedio)}</dd>
+              </div>
+            </dl>
+            <p className="mt-2 text-xs text-tinta/60">
+              {resumen.cantidad === 0 ? 'Sin datos para calcular total y promedio.' : 'Calculado sobre las ' + resumen.cantidad + ' consultas de la lista (precios «desde» aplicados al confirmar).'}
+            </p>
+
+            {/* Listado */}
+            {lista.length === 0 ? (
+              <div className="mt-6 border border-tinta p-6">
+                <p className="font-titulo font-bold text-xl">{registros.length === 0 ? 'Todavía no hay consultas confirmadas.' : 'Ninguna consulta coincide con los filtros.'}</p>
+                {registros.length === 0 && (
+                  <button type="button" onClick={() => irA('catalogo', 'catalogo')} className="mt-4 min-h-[44px] text-sm font-medium underline underline-offset-4 hover:text-acento">Ir al catálogo</button>
+                )}
+              </div>
+            ) : (
+              <ul className="mt-6 border-t border-tinta">
+                {lista.map((r) => {
+                  const estaAbierto = abierto === r.id;
+                  return (
+                    <li key={r.id} className="border-b border-tinta">
+                      <button type="button" onClick={() => setAbierto(estaAbierto ? null : r.id)} aria-expanded={estaAbierto}
+                              className="w-full text-left py-4 flex items-start gap-3 hover:bg-white">
+                        <div className="flex-1 min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-titulo font-bold text-lg">{r.codigo}</span>
+                            <span className={'text-[11px] uppercase tracking-widest px-2 py-0.5 ' + (r.estado === 'baja' ? 'bg-stone-300 text-tinta' : 'bg-acento text-tinta')}>
+                              {ESTADOS_REGISTRO[r.estado] || r.estado}
+                            </span>
+                          </div>
+                          <p className="mt-1 font-medium truncate">{r.datos.nombre}</p>
+                          <p className="text-xs text-tinta/60">{r.datos.sector} · inicio {nombreMes(r.datos.mes)} · {fechaHora(r.fecha)}</p>
+                        </div>
+                        <div className="shrink-0 text-right">
+                          <p className="font-titulo font-bold">{formatoCLP(r.total)}</p>
+                          <p className="text-xs text-tinta/60">{estaAbierto ? 'Cerrar ▲' : 'Ver detalle ▼'}</p>
+                        </div>
+                      </button>
+
+                      {estaAbierto && (
+                        <div className="pb-5 pl-0 sm:pl-4 text-sm">
+                          <p className="text-xs uppercase tracking-widest text-tinta/60">Servicios (precio aplicado al confirmar, versión {r.versionCatalogo} del catálogo)</p>
+                          <ul className="mt-2 border-t border-tinta/20">
+                            {r.lineas.map((l) => (
+                              <li key={l.servicioId} className="py-2 border-b border-tinta/20 flex justify-between gap-3">
+                                <span>{l.nombre} <span className="text-tinta/50">· {nombreArea(l.area)}</span></span>
+                                <span className="shrink-0">{formatoCLP(l.precioAplicado)}</span>
+                              </li>
+                            ))}
+                          </ul>
+                          {r.datos.comentario && <p className="mt-3 break-words"><span className="text-xs uppercase tracking-widest text-tinta/60">Comentario: </span>{r.datos.comentario}</p>}
+                          {r.datosOriginales && (
+                            <p className="mt-3 text-xs text-tinta/70">
+                              <span className="uppercase tracking-widest text-tinta/60">Valores originales: </span>
+                              {r.datosOriginales.nombre} · {r.datosOriginales.sector} · {nombreMes(r.datosOriginales.mes)}
+                            </p>
+                          )}
+                          {(r.ajustes || []).length > 0 && (
+                            <p className="mt-1 text-xs text-tinta/70"><span className="uppercase tracking-widest text-tinta/60">Ajustes: </span>{r.ajustes.length} (revisión actual {r.revision})</p>
+                          )}
+                          <p className="mt-4 text-xs uppercase tracking-widest text-tinta/60">Historial</p>
+                          <ol className="mt-1 space-y-1">
+                            {(r.historial || []).map((h, i) => (
+                              <li key={i} className="text-xs break-words"><span className="text-tinta/60">{fechaHora(h.fecha)}</span> · {h.accion}</li>
+                            ))}
+                          </ol>
+                          <AccionesRegistro key={r.id} registro={r} cupos={cupos} alEnviar={alEnviar} />
+                        </div>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </div>
+        </main>
+      );
+    }
+
     // Zona «Tus datos» del pie: exportar, restaurar y restablecer (sin pantallas nuevas)
     function ZonaDatos({ totalConsultas, alExportar, alAplicarCopia, alRestablecer }) {
       // paso: null | 'revisando' (copia comprobada, esperando confirmación) | 'rechazada' | 'restablecer'
@@ -1164,7 +1520,7 @@
       );
     }
 
-    function Pie({ versionCatalogo, alSimularCambio, alSimularFallo, totalConsultas, alExportar, alAplicarCopia, alRestablecer }) {
+    function Pie({ versionCatalogo, alSimularCambio, alSimularFallo, totalConsultas, alExportar, alAplicarCopia, alRestablecer, alAbrirBandeja }) {
       const [mensaje, setMensaje] = React.useState('');
       function simular() {
         const r = alSimularCambio();
@@ -1181,6 +1537,11 @@
             <p className="mt-10 pt-6 border-t border-papel/20 text-xs text-papel/50">
               Demostración con datos ficticios. Precios y plazos orientativos, no confirmados.
             </p>
+
+            <button type="button" onClick={alAbrirBandeja}
+                    className="mt-6 min-h-[44px] text-sm font-medium underline underline-offset-4 text-papel/80 hover:text-acento">
+              Bandeja del estudio (demo) →
+            </button>
 
             <ZonaDatos totalConsultas={totalConsultas} alExportar={alExportar}
                        alAplicarCopia={alAplicarCopia} alRestablecer={alRestablecer} />
@@ -1243,7 +1604,9 @@
           const guardado = almacen.guardar({ ...respuesta.estado, formulario: formularioAGuardar }, { esAccion: true });
           if (!guardado) {
             setAviso('falloAccion');
-            return sinCambios('GUARDADO_FALLIDO', 'No pudimos guardar tu consulta en el navegador, así que no se confirmó ni se reservó ningún cupo. Tus datos siguen aquí: inténtalo de nuevo.');
+            return sinCambios('GUARDADO_FALLIDO', tipo === 'CONFIRMAR_CONSULTA'
+              ? 'No pudimos guardar tu consulta en el navegador, así que no se confirmó ni se reservó ningún cupo. Tus datos siguen aquí: inténtalo de nuevo.'
+              : 'No pudimos guardar el cambio en el navegador, así que no se aplicó. Todo sigue como antes: inténtalo de nuevo.');
           }
           setAviso(null);
         }
@@ -1337,6 +1700,23 @@
         setAviso((a) => (ok ? (a === 'fallo' ? null : a) : 'fallo'));
       }, [datos]);
 
+      // Si otra pestaña del mismo navegador cambia los datos, esta se actualiza
+      // (así una corrección hecha en otra pestaña se detecta como revisión desactualizada)
+      React.useEffect(() => {
+        function alCambiarEnOtraPestana(e) {
+          if (e.key !== CLAVE_GUARDADO || !e.newValue || !puedeGuardarRef.current) return;
+          let d;
+          try { d = JSON.parse(e.newValue); } catch (err) { return; }
+          if (validarDatosGuardados(d).length > 0) return;
+          const nuevo = { catalogo: d.catalogo, cupos: d.cupos, registros: d.registros,
+                          consulta: { preciosVistos: {}, ...d.consulta }, comandos: d.comandos };
+          estadoRef.current = nuevo;
+          setEstado(nuevo);
+        }
+        window.addEventListener('storage', alCambiarEnOtraPestana);
+        return () => window.removeEventListener('storage', alCambiarEnOtraPestana);
+      }, []);
+
       // Confirmar la consulta (el motor decide)
       const [ultimaConfirmada, setUltimaConfirmada] = React.useState(null);
       function confirmarConsulta() {
@@ -1396,13 +1776,16 @@
                                 consulta={estado.consulta} versionCatalogo={estado.catalogo.version} alRevisar={revisarConsulta}
                                 formulario={{ datos, cambiar, tocados, marcarTocado, cupos: estado.cupos,
                                               alConfirmar: confirmarConsulta, errorConfirmacion }} />
+            ) : vista === 'bandeja' ? (
+              <PantallaBandeja registros={estado.registros} cupos={estado.cupos} alEnviar={enviarAlMotor} irA={irA} />
             ) : (
               <PantallaConfirmada registro={ultimaConfirmada} irA={irA} />
             )
           )}
           <Pie versionCatalogo={estado.catalogo.version} alSimularCambio={simularCambioPrecios} alSimularFallo={simularFalloGuardado}
                totalConsultas={estado.registros.length} alExportar={exportarCopia}
-               alAplicarCopia={aplicarCopia} alRestablecer={restablecerEjemplo} />
+               alAplicarCopia={aplicarCopia} alRestablecer={restablecerEjemplo}
+               alAbrirBandeja={() => irA('bandeja')} />
         </>
       );
     }
