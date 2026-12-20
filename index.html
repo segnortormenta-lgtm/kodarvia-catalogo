@@ -158,6 +158,87 @@
     function dosCifras(n) { return String(n).padStart(2, '0'); }
 
     /* =========================================================
+       GUARDADO EN EL NAVEGADOR (localStorage)
+       Todo se guarda bajo una sola clave propia de esta app.
+       ========================================================= */
+    const CLAVE_GUARDADO = 'serena-design-catalogo';
+    const VERSION_DATOS = 1; // versión del formato de lo guardado
+
+    const almacen = {
+      // ¿El navegador deja guardar? Se prueba con una clave temporal propia.
+      disponible() {
+        try {
+          const prueba = CLAVE_GUARDADO + ':prueba';
+          window.localStorage.setItem(prueba, '1');
+          window.localStorage.removeItem(prueba);
+          return true;
+        } catch (e) { return false; }
+      },
+      // Lee lo guardado. Devuelve { estado: 'vacio' | 'ok' | 'danado' | 'bloqueado', datos }
+      leer() {
+        let texto;
+        try { texto = window.localStorage.getItem(CLAVE_GUARDADO); }
+        catch (e) { return { estado: 'bloqueado' }; }
+        if (texto === null) return { estado: 'vacio' };
+        try {
+          const datos = JSON.parse(texto);
+          const valido = datos && datos.version === VERSION_DATOS &&
+            Array.isArray(datos.cupos) && Array.isArray(datos.registros) &&
+            Array.isArray(datos.idsEnConsulta) && datos.formulario && typeof datos.formulario === 'object';
+          return valido ? { estado: 'ok', datos } : { estado: 'danado' };
+        } catch (e) { return { estado: 'danado' }; }
+      },
+      // Guarda todo. Devuelve true si salió bien.
+      guardar(datos) {
+        try {
+          window.localStorage.setItem(CLAVE_GUARDADO, JSON.stringify({ version: VERSION_DATOS, ...datos }));
+          return true;
+        } catch (e) { return false; }
+      },
+    };
+
+    // Estado inicial: lo guardado o, si no hay nada, los datos de ejemplo
+    function datosDeEjemplo() {
+      return {
+        cupos: crearCuposDeEjemplo(),
+        registros: [],
+        idsEnConsulta: [],
+        formulario: { nombre: '', sector: '', mes: '', comentario: '' },
+      };
+    }
+    function cargarInicio() {
+      if (!almacen.disponible()) return { ...datosDeEjemplo(), aviso: 'bloqueado', puedeGuardar: false };
+      const leido = almacen.leer();
+      if (leido.estado === 'ok') {
+        const d = leido.datos;
+        return {
+          cupos: d.cupos, registros: d.registros,
+          idsEnConsulta: d.idsEnConsulta.filter((id) => SERVICIOS.some((s) => s.id === id)),
+          formulario: { ...datosDeEjemplo().formulario, ...d.formulario },
+          aviso: null, puedeGuardar: true,
+        };
+      }
+      if (leido.estado === 'danado') return { ...datosDeEjemplo(), aviso: 'danado', puedeGuardar: false };
+      if (leido.estado === 'bloqueado') return { ...datosDeEjemplo(), aviso: 'bloqueado', puedeGuardar: false };
+      return { ...datosDeEjemplo(), aviso: null, puedeGuardar: true }; // primera vez
+    }
+
+    // Aviso arriba de la página cuando no se puede guardar
+    function AvisoGuardado({ tipo }) {
+      if (!tipo) return null;
+      const textos = {
+        bloqueado: 'Tu navegador no permite guardar datos en esta página (por ejemplo, en modo privado o con el almacenamiento bloqueado). Puedes usarla, pero lo que hagas se perderá al recargar.',
+        danado: 'Los datos guardados de esta página están dañados y no se pudieron leer. Para no perderlos, no los hemos tocado: estás viendo los datos de ejemplo y los cambios no se guardarán.',
+        fallo: 'No pudimos guardar el último cambio en tu navegador. Lo que ves en pantalla sigue ahí, pero podría perderse al recargar.',
+      };
+      return (
+        <div role="alert" className="fixed top-16 inset-x-0 z-10 bg-yellow-300 text-tinta border-b-2 border-tinta">
+          <p className="max-w-7xl mx-auto px-4 sm:px-8 py-3 text-sm font-medium">⚠ {textos[tipo]}</p>
+        </div>
+      );
+    }
+
+    /* =========================================================
        ÍCONOS SIMPLES (dibujos de líneas)
        ========================================================= */
     function Icono({ nombre }) {
@@ -602,7 +683,11 @@
     // La aplicación: une todas las piezas
     function App() {
       // La consulta guarda solo los ids de los servicios elegidos
-      const [idsEnConsulta, setIdsEnConsulta] = React.useState([]);
+      // Al abrir: recupera lo guardado o carga los datos de ejemplo (una sola vez)
+      const inicio = React.useMemo(() => cargarInicio(), []);
+      const [aviso, setAviso] = React.useState(inicio.aviso);
+
+      const [idsEnConsulta, setIdsEnConsulta] = React.useState(inicio.idsEnConsulta);
 
       // Sumar un servicio: si su id ya está en la lista, no se añade otra vez
       function sumarServicio(id) {
@@ -615,14 +700,21 @@
       }
 
       // Cupos de los meses y datos del formulario
-      const [cupos, setCupos] = React.useState(() => crearCuposDeEjemplo());
-      const [datos, setDatos] = React.useState({ nombre: '', sector: '', mes: '', comentario: '' });
+      const [cupos, setCupos] = React.useState(inicio.cupos);
+      const [datos, setDatos] = React.useState(inicio.formulario);
       const [tocados, setTocados] = React.useState({});
       const cambiar = (campo, valor) => setDatos((d) => ({ ...d, [campo]: valor }));
       const marcarTocado = (campo) => setTocados((t) => ({ ...t, [campo]: true }));
 
       // Consultas confirmadas (registros) y estado de la confirmación
-      const [registros, setRegistros] = React.useState([]);
+      const [registros, setRegistros] = React.useState(inicio.registros);
+
+      // Cada vez que cambia algo importante, se guarda en el navegador
+      React.useEffect(() => {
+        if (!inicio.puedeGuardar) return; // bloqueado o dañado: no se toca lo guardado
+        const ok = almacen.guardar({ cupos, registros, idsEnConsulta, formulario: datos });
+        setAviso(ok ? null : 'fallo');
+      }, [cupos, registros, idsEnConsulta, datos]);
       const [ultimaConfirmada, setUltimaConfirmada] = React.useState(null);
       const [confirmando, setConfirmando] = React.useState(false);
       const [intentoFallido, setIntentoFallido] = React.useState(false);
@@ -698,6 +790,7 @@
       return (
         <>
           <BarraSuperior cantidad={idsEnConsulta.length} vista={vista} irA={irA} />
+          <AvisoGuardado tipo={aviso} />
           {vista === 'catalogo' ? (
             <>
               <Presentacion />
