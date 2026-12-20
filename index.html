@@ -367,48 +367,126 @@
           return true;
         } catch (e) { return false; }
       },
-      // Lee lo guardado. Devuelve { estado: 'vacio' | 'ok' | 'danado' | 'bloqueado', datos }
+      // Lee lo guardado TAL CUAL, sin convertir nada.
+      // Devuelve { estado: 'vacio' | 'bloqueado' | 'danado' | 'v1' | 'v2', datos, texto }
       leer() {
         let texto;
         try { texto = window.localStorage.getItem(CLAVE_GUARDADO); }
         catch (e) { return { estado: 'bloqueado' }; }
         if (texto === null) return { estado: 'vacio' };
-        try {
-          let datos = JSON.parse(texto);
-          // Datos del formato antiguo (versión 1): se convierten al nuevo
-          // (Migración básica. Se completa con copia de seguridad en el punto 11.)
-          if (datos && datos.version === 1 && Array.isArray(datos.idsEnConsulta)) {
-            datos = {
-              version: 2,
-              catalogo: crearCatalogoDeEjemplo(),
-              cupos: datos.cupos, registros: datos.registros,
-              consulta: {
-                ids: datos.idsEnConsulta,
-                versionCatalogo: datos.idsEnConsulta.length ? VERSION_CATALOGO_EJEMPLO : null,
-                preciosVistos: Object.fromEntries(datos.idsEnConsulta.map((id) => {
-                  const s = SERVICIOS_EJEMPLO.find((x) => x.id === id); return [id, s ? s.precioDesde : 0];
-                })),
-              },
-              comandos: {}, formulario: datos.formulario,
-            };
-          }
-          const valido = datos && datos.version === VERSION_DATOS &&
-            datos.catalogo && Array.isArray(datos.catalogo.servicios) && typeof datos.catalogo.version === 'number' &&
-            Array.isArray(datos.cupos) && Array.isArray(datos.registros) &&
-            datos.consulta && Array.isArray(datos.consulta.ids) &&
-            datos.comandos && typeof datos.comandos === 'object' &&
-            datos.formulario && typeof datos.formulario === 'object';
-          return valido ? { estado: 'ok', datos } : { estado: 'danado' };
-        } catch (e) { return { estado: 'danado' }; }
+        let datos;
+        try { datos = JSON.parse(texto); } catch (e) { return { estado: 'danado', texto }; }
+        if (datos && datos.version === 1) return { estado: 'v1', datos, texto };
+        if (datos && datos.version === 2) return { estado: 'v2', datos, texto };
+        return { estado: 'danado', texto };
       },
+      // Guarda una copia de seguridad del texto original (clave aparte, propia de la app)
+      guardarCopia(texto, version) {
+        try { window.localStorage.setItem(CLAVE_GUARDADO + ':copia-v' + version, texto); return true; }
+        catch (e) { return false; }
+      },
+      // SOLO PARA LA DEMO: si es true, el próximo guardado de una acción falla a propósito (una vez)
+      simularFallo: false,
       // Guarda todo. Devuelve true si salió bien.
-      guardar(datos) {
+      guardar(datos, { esAccion = false } = {}) {
+        if (esAccion && this.simularFallo) { this.simularFallo = false; return false; }
         try {
-          window.localStorage.setItem(CLAVE_GUARDADO, JSON.stringify({ version: VERSION_DATOS, ...datos }));
+          window.localStorage.setItem(CLAVE_GUARDADO, JSON.stringify({ ...datos, version: VERSION_DATOS }));
           return true;
         } catch (e) { return false; }
       },
     };
+
+    /* ---------------------------------------------------------
+       COMPROBACIÓN DE DATOS GUARDADOS (formato versión 2)
+       Devuelve la lista de problemas encontrados (vacía = todo bien).
+       La usan la carga, la migración y (más adelante) la restauración de copias.
+       --------------------------------------------------------- */
+    function validarDatosGuardados(d) {
+      const p = [];
+      const esEntero = (n, min = 0) => Number.isInteger(n) && n >= min;
+      const esTexto = (t) => typeof t === 'string' && t.length > 0;
+      if (!d || typeof d !== 'object') return ['No es un conjunto de datos válido.'];
+      if (d.version !== 2) p.push('Versión de datos no reconocida.');
+
+      // Catálogo
+      const c = d.catalogo;
+      if (!c || !esEntero(c.version, 1) || !Array.isArray(c.servicios)) p.push('El catálogo no tiene el formato correcto.');
+      else {
+        const ids = new Set();
+        c.servicios.forEach((s, i) => {
+          if (!s || !esTexto(s.id)) p.push('Servicio ' + (i + 1) + ': falta el id.');
+          else if (ids.has(s.id)) p.push('Servicio repetido: ' + s.id + '.'); else ids.add(s.id);
+          if (s && !esTexto(s.nombre)) p.push('Servicio ' + (i + 1) + ': falta el nombre.');
+          if (s && !esEntero(s.precioDesde)) p.push('Servicio ' + (i + 1) + ': precio no válido.');
+          if (s && !esEntero(s.plazoDias, 1)) p.push('Servicio ' + (i + 1) + ': plazo no válido.');
+        });
+      }
+
+      // Cupos
+      if (!Array.isArray(d.cupos)) p.push('Los cupos no tienen el formato correcto.');
+      else {
+        const meses = new Set();
+        d.cupos.forEach((m, i) => {
+          if (!m || !/^\d{4}-\d{2}$/.test(m.mes)) p.push('Cupo ' + (i + 1) + ': mes no válido.');
+          else if (meses.has(m.mes)) p.push('Mes repetido en los cupos: ' + m.mes + '.'); else meses.add(m.mes);
+          if (m && (!esEntero(m.capacidad) || !esEntero(m.ocupados) || m.ocupados > m.capacidad)) p.push('Cupo ' + (i + 1) + ': capacidad u ocupados no válidos.');
+        });
+      }
+
+      // Registros (consultas confirmadas)
+      if (!Array.isArray(d.registros)) p.push('Las consultas confirmadas no tienen el formato correcto.');
+      else {
+        const ids = new Set(); const codigos = new Set();
+        d.registros.forEach((r, i) => {
+          const n = 'Consulta ' + (i + 1);
+          if (!r || !esTexto(r.id)) { p.push(n + ': falta el id.'); return; }
+          if (ids.has(r.id)) p.push('Id de consulta repetido: ' + r.id + '.'); else ids.add(r.id);
+          if (!/^SDB-\d{3,}$/.test(r.codigo || '')) p.push(n + ': código no válido.');
+          else if (codigos.has(r.codigo)) p.push('Código repetido: ' + r.codigo + '.'); else codigos.add(r.codigo);
+          if (!Array.isArray(r.lineas) || r.lineas.length === 0) p.push(n + ': no tiene servicios.');
+          else {
+            if (r.lineas.some((l) => !l || !esTexto(l.servicioId) || !esEntero(l.precioAplicado) || !esEntero(l.cantidad, 1))) p.push(n + ': algún servicio no es válido.');
+            else if (r.total !== r.lineas.reduce((t, l) => t + l.precioAplicado * l.cantidad, 0)) p.push(n + ': el total no coincide con la suma de sus servicios.');
+          }
+          if (!r.datos || !esTexto(r.datos.nombre) || !/^\d{4}-\d{2}$/.test(r.datos.mes || '')) p.push(n + ': faltan datos del emprendimiento o del mes.');
+          if (!esEntero(r.versionCatalogo, 1)) p.push(n + ': falta la versión del catálogo.');
+        });
+      }
+
+      // Consulta en curso, comandos y formulario
+      if (!d.consulta || !Array.isArray(d.consulta.ids) || d.consulta.ids.some((id) => !esTexto(id))) p.push('La consulta en curso no tiene el formato correcto.');
+      if (!d.comandos || typeof d.comandos !== 'object' || Array.isArray(d.comandos)) p.push('El registro de acciones no tiene el formato correcto.');
+      if (!d.formulario || typeof d.formulario !== 'object') p.push('El formulario guardado no tiene el formato correcto.');
+      return p;
+    }
+
+    /* ---------------------------------------------------------
+       MIGRACIÓN: formato versión 1 -> versión 2
+       Versión 1 (puntos 1 a 9): cupos, registros, idsEnConsulta, formulario.
+       Versión 2 añade: catálogo con versión, consulta con versión y precios vistos, comandos.
+       No modifica el original: devuelve datos nuevos.
+       --------------------------------------------------------- */
+    function migrarV1aV2(v1) {
+      if (!v1 || v1.version !== 1 || !Array.isArray(v1.idsEnConsulta)) throw new Error('No son datos de la versión 1.');
+      const catalogo = crearCatalogoDeEjemplo();
+      const ids = v1.idsEnConsulta;
+      return {
+        version: 2,
+        catalogo,
+        cupos: v1.cupos,
+        registros: v1.registros,               // se conservan tal cual: mismos ids y códigos
+        consulta: {
+          ids,
+          versionCatalogo: ids.length ? catalogo.version : null,
+          preciosVistos: Object.fromEntries(ids.map((id) => {
+            const s = catalogo.servicios.find((x) => x.id === id); return [id, s ? s.precioDesde : 0];
+          })),
+        },
+        comandos: {},
+        formulario: v1.formulario,
+      };
+    }
 
     // Estado inicial: lo guardado o, si no hay nada, los datos de ejemplo
     const FORMULARIO_VACIO = { nombre: '', sector: '', mes: '', comentario: '' };
@@ -426,31 +504,65 @@
       const ejemplo = { estado: estadoDeEjemplo(), formulario: { ...FORMULARIO_VACIO } };
       if (!almacen.disponible()) return { ...ejemplo, aviso: 'bloqueado', puedeGuardar: false };
       const leido = almacen.leer();
-      if (leido.estado === 'ok') {
-        const d = leido.datos;
-        return {
-          estado: { catalogo: d.catalogo, cupos: d.cupos, registros: d.registros,
-                    consulta: { preciosVistos: {}, ...d.consulta }, comandos: d.comandos },
-          formulario: { ...FORMULARIO_VACIO, ...d.formulario },
-          aviso: null, puedeGuardar: true,
-        };
+      const desde = (d, aviso, puedeGuardar) => ({
+        estado: { catalogo: d.catalogo, cupos: d.cupos, registros: d.registros,
+                  consulta: { preciosVistos: {}, ...d.consulta }, comandos: d.comandos },
+        formulario: { ...FORMULARIO_VACIO, ...d.formulario },
+        aviso, puedeGuardar,
+      });
+
+      // Formato actual: se comprueba antes de usarlo
+      if (leido.estado === 'v2') {
+        return validarDatosGuardados(leido.datos).length === 0
+          ? desde(leido.datos, null, true)
+          : { ...ejemplo, aviso: 'danado', puedeGuardar: false };
       }
+
+      // Formato antiguo: convertir, comprobar, copia de seguridad y solo entonces guardar
+      if (leido.estado === 'v1') {
+        let nuevos;
+        try { nuevos = migrarV1aV2(leido.datos); } catch (e) { nuevos = null; }
+        if (!nuevos || validarDatosGuardados(nuevos).length > 0) {
+          // No se toca lo original
+          return { ...ejemplo, aviso: 'migracionFallida', puedeGuardar: false };
+        }
+        if (!almacen.guardarCopia(leido.texto, 1)) {
+          // Sin copia no se sobrescribe: se usan los datos convertidos solo en pantalla
+          return desde(nuevos, 'migracionSinCopia', false);
+        }
+        if (!almacen.guardar(nuevos)) return desde(nuevos, 'migracionSinCopia', false);
+        return desde(nuevos, 'migrado', true);
+      }
+
       if (leido.estado === 'danado') return { ...ejemplo, aviso: 'danado', puedeGuardar: false };
       if (leido.estado === 'bloqueado') return { ...ejemplo, aviso: 'bloqueado', puedeGuardar: false };
-      return { ...ejemplo, aviso: null, puedeGuardar: true }; // primera vez
+      // Primera vez: se guardan ya los datos de ejemplo, para que se vean desde el primer momento
+      const guardado = almacen.guardar({ ...ejemplo.estado, formulario: ejemplo.formulario });
+      return { ...ejemplo, aviso: guardado ? null : 'fallo', puedeGuardar: true };
     }
 
     // Aviso arriba de la página cuando no se puede guardar
-    function AvisoGuardado({ tipo }) {
+    function AvisoGuardado({ tipo, alCerrar }) {
       if (!tipo) return null;
       const textos = {
         bloqueado: 'Tu navegador no permite guardar datos en esta página (por ejemplo, en modo privado o con el almacenamiento bloqueado). Puedes usarla, pero lo que hagas se perderá al recargar.',
         danado: 'Los datos guardados de esta página están dañados y no se pudieron leer. Para no perderlos, no los hemos tocado: estás viendo los datos de ejemplo y los cambios no se guardarán.',
-        fallo: 'No pudimos guardar el último cambio en tu navegador. Lo que ves en pantalla sigue ahí, pero podría perderse al recargar.',
+        fallo: 'No pudimos guardar lo que estás escribiendo en tu navegador. Sigue en pantalla, pero podría perderse al recargar.',
+        falloAccion: 'No pudimos guardar en tu navegador, así que no se hizo ningún cambio. Lo que ves sigue como antes: inténtalo de nuevo.',
+        migrado: 'Actualizamos tus datos guardados al formato nuevo. Se conservan tus consultas y códigos, y guardamos una copia del formato anterior por seguridad.',
+        migracionFallida: 'Encontramos datos guardados en un formato anterior que no se pudieron convertir sin errores. Para no perderlos, no los hemos tocado: estás viendo los datos de ejemplo y los cambios no se guardarán.',
+        migracionSinCopia: 'Encontramos datos en un formato anterior, pero no pudimos guardar una copia de seguridad. Para no arriesgarlos, no los hemos reemplazado: los ves convertidos en pantalla, pero los cambios no se guardarán.',
       };
       return (
-        <div role="alert" className="fixed top-16 inset-x-0 z-10 bg-yellow-300 text-tinta border-b-2 border-tinta">
-          <p className="max-w-7xl mx-auto px-4 sm:px-8 py-3 text-sm font-medium">⚠ {textos[tipo]}</p>
+        <div role={tipo === 'migrado' ? 'status' : 'alert'}
+             className={'fixed top-16 inset-x-0 z-10 text-tinta border-b-2 border-tinta ' + (tipo === 'migrado' ? 'bg-white' : 'bg-yellow-300')}>
+          <div className="max-w-7xl mx-auto px-4 sm:px-8 py-3 flex items-start gap-3">
+            <p className="flex-1 text-sm font-medium">{tipo === 'migrado' ? 'ℹ' : '⚠'} {textos[tipo]}</p>
+            {alCerrar && (
+              <button type="button" onClick={alCerrar} aria-label="Cerrar aviso"
+                      className="shrink-0 min-w-[44px] min-h-[44px] -my-2 -mr-2 font-bold text-lg">×</button>
+            )}
+          </div>
         </div>
       );
     }
@@ -913,7 +1025,7 @@
     }
 
     // Pie de página
-    function Pie({ versionCatalogo, alSimularCambio }) {
+    function Pie({ versionCatalogo, alSimularCambio, alSimularFallo }) {
       const [mensaje, setMensaje] = React.useState('');
       function simular() {
         const r = alSimularCambio();
@@ -941,6 +1053,11 @@
                   Simular cambio de precios (+10 %)
                 </button>
                 <p className="mt-2 text-xs text-papel/60">Sube todos los precios del catálogo y crea una versión nueva. Las consultas ya confirmadas conservan sus precios.</p>
+                <button type="button" onClick={() => { alSimularFallo(); setMensaje('Listo: la próxima acción que guarde datos (sumar, quitar, confirmar…) fallará a propósito, una sola vez.'); }}
+                        className="mt-4 min-h-[44px] px-4 border border-papel/60 hover:bg-papel hover:text-tinta transition-colors">
+                  Simular fallo en el próximo guardado
+                </button>
+                <p className="mt-2 text-xs text-papel/60">Sirve para comprobar que, si falla el guardado, no se pierde nada ni se confirma a medias. No borra datos.</p>
                 {mensaje && <p role="status" className="mt-2 text-xs text-acento">{mensaje}</p>}
               </div>
             </details>
@@ -961,14 +1078,33 @@
       const estadoRef = React.useRef(inicio.estado);
       const [estado, setEstado] = React.useState(inicio.estado);
 
-      // Todas las acciones pasan por el motor
+      // Todas las acciones pasan por el motor.
+      // Regla: primero se GUARDA y solo después se muestra el cambio.
+      // Si el guardado falla, no se aplica nada (el estado anterior queda intacto).
       function enviarAlMotor(tipo, datos, id) {
-        const comando = { id: id || nuevoIdComando(), tipo, datos };
-        const respuesta = Motor.ejecutar(estadoRef.current, comando);
-        if (respuesta.ok && respuesta.estado !== estadoRef.current) {
-          estadoRef.current = respuesta.estado;
-          setEstado(respuesta.estado);
+        const anterior = estadoRef.current;
+        const sinCambios = (codigo, mensaje) => ({ ok: false, estado: anterior, error: { codigo, mensaje, campos: {} } });
+
+        // Sin guardado posible: se puede armar la consulta, pero no confirmarla
+        if (!inicio.puedeGuardar && tipo === 'CONFIRMAR_CONSULTA') {
+          return sinCambios('SIN_GUARDADO', 'No podemos confirmar tu consulta porque este navegador no permite guardar datos (o los datos guardados están dañados). Tu consulta sigue aquí; prueba en otra ventana que no sea privada.');
         }
+
+        const comando = { id: id || nuevoIdComando(), tipo, datos };
+        const respuesta = Motor.ejecutar(anterior, comando);
+        if (!respuesta.ok || respuesta.estado === anterior) return respuesta; // rechazado o sin cambios
+
+        if (inicio.puedeGuardar) {
+          const formularioAGuardar = tipo === 'CONFIRMAR_CONSULTA' ? FORMULARIO_VACIO : datosRef.current;
+          const guardado = almacen.guardar({ ...respuesta.estado, formulario: formularioAGuardar }, { esAccion: true });
+          if (!guardado) {
+            setAviso('falloAccion');
+            return sinCambios('GUARDADO_FALLIDO', 'No pudimos guardar tu consulta en el navegador, así que no se confirmó ni se reservó ningún cupo. Tus datos siguen aquí: inténtalo de nuevo.');
+          }
+          setAviso(null);
+        }
+        estadoRef.current = respuesta.estado;
+        setEstado(respuesta.estado);
         return respuesta;
       }
       function nuevoIdComando() {
@@ -977,6 +1113,8 @@
 
       // Formulario (lo que se está escribiendo; no pasa por el motor hasta confirmar)
       const [datos, setDatos] = React.useState(inicio.formulario);
+      const datosRef = React.useRef(datos);
+      datosRef.current = datos;
       const [tocados, setTocados] = React.useState({});
       const [errorConfirmacion, setErrorConfirmacion] = React.useState(null);
       // Id del comando «confirmar»: se reutiliza en clics repetidos con los mismos datos
@@ -1001,13 +1139,17 @@
         olvidarIdConfirmar();
         return enviarAlMotor('DEMO_CAMBIO_PRECIOS', { porcentaje: 10 });
       }
+      function simularFalloGuardado() { almacen.simularFallo = true; }
 
-      // Cada vez que cambia algo importante, se guarda en el navegador
+      // Lo que se escribe en el formulario (borrador) se guarda al momento.
+      // Las acciones (sumar, confirmar…) se guardan en enviarAlMotor.
+      const primeraVez = React.useRef(true);
       React.useEffect(() => {
+        if (primeraVez.current) { primeraVez.current = false; return; }
         if (!inicio.puedeGuardar) return; // bloqueado o dañado: no se toca lo guardado
-        const ok = almacen.guardar({ ...estado, formulario: datos });
-        setAviso(ok ? null : 'fallo');
-      }, [estado, datos]);
+        const ok = almacen.guardar({ ...estadoRef.current, formulario: datos });
+        setAviso((a) => (ok ? (a === 'fallo' ? null : a) : 'fallo'));
+      }, [datos]);
 
       // Confirmar la consulta (el motor decide)
       const [ultimaConfirmada, setUltimaConfirmada] = React.useState(null);
@@ -1056,7 +1198,7 @@
       return (
         <>
           <BarraSuperior cantidad={idsEnConsulta.length} vista={vista} irA={irA} />
-          <AvisoGuardado tipo={aviso} />
+          <AvisoGuardado tipo={aviso} alCerrar={aviso === 'falloAccion' || aviso === 'migrado' ? () => setAviso(null) : null} />
           {vista === 'catalogo' ? (
             <>
               <Presentacion />
@@ -1072,7 +1214,7 @@
               <PantallaConfirmada registro={ultimaConfirmada} irA={irA} />
             )
           )}
-          <Pie versionCatalogo={estado.catalogo.version} alSimularCambio={simularCambioPrecios} />
+          <Pie versionCatalogo={estado.catalogo.version} alSimularCambio={simularCambioPrecios} alSimularFallo={simularFalloGuardado} />
         </>
       );
     }
