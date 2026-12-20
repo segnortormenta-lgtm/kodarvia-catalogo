@@ -48,6 +48,9 @@
        Precios en pesos chilenos (CLP), sin decimales.
        Plazo en días hábiles.
        ========================================================= */
+    // Versión del catálogo: sube en 1 cada vez que cambian servicios o precios
+    const VERSION_CATALOGO = 1;
+
     const AREAS = [
       { id: 'branding',    nombre: 'Branding',          descripcion: 'La identidad de tu marca: cómo se ve y cómo se reconoce.' },
       { id: 'web',         nombre: 'Sitios web',        descripcion: 'Páginas pensadas para el celular que convierten visitas en clientes.' },
@@ -85,6 +88,27 @@
         incluye: ['Diseño del personaje', '3 poses o expresiones', 'Archivos para web e impresión'], plazoDias: 15, precioDesde: 500000 },
     ];
 
+    // Sectores (a qué se dedica el negocio). Lista cerrada.
+    const SECTORES = ['Gastronomía', 'Comercio', 'Salud y bienestar', 'Turismo',
+                    'Servicios profesionales', 'Educación', 'Tecnología', 'Otro'];
+
+    // Cupos de los próximos 3 meses (de demostración).
+    // capacidad = consultas que el estudio puede tomar ese mes
+    // ocupados  = consultas ya comprometidas
+    // Los meses se calculan a partir de la fecha de hoy.
+    function crearCuposDeEjemplo(hoy = new Date()) {
+      const ejemplo = [
+        { capacidad: 4, ocupados: 3 }, // mes 1 -> queda 1: «Último cupo»
+        { capacidad: 4, ocupados: 1 }, // mes 2 -> quedan 3
+        { capacidad: 4, ocupados: 0 }, // mes 3 -> quedan 4
+      ];
+      return ejemplo.map((c, i) => {
+        const fecha = new Date(hoy.getFullYear(), hoy.getMonth() + 1 + i, 1);
+        const mes = fecha.getFullYear() + '-' + String(fecha.getMonth() + 1).padStart(2, '0');
+        return { mes, ...c };
+      });
+    }
+
     /* =========================================================
        AYUDANTES
        ========================================================= */
@@ -92,6 +116,44 @@
     function formatoCLP(numero) {
       return '$' + new Intl.NumberFormat('es-CL', { maximumFractionDigits: 0 }).format(numero);
     }
+    // Convierte "2027-01" en "Enero 2027"
+    function nombreMes(mes) {
+      const [a, m] = mes.split('-').map(Number);
+      const texto = new Intl.DateTimeFormat('es-CL', { month: 'long', year: 'numeric' }).format(new Date(a, m - 1, 1));
+      return texto.charAt(0).toUpperCase() + texto.slice(1).replace(' de ', ' ');
+    }
+    // Cupos que le quedan a un mes
+    function cuposLibres(c) { return Math.max(0, c.capacidad - c.ocupados); }
+    // Texto del estado del cupo
+    function estadoCupo(c) {
+      const libres = cuposLibres(c);
+      if (libres === 0) return 'Completo';
+      if (libres === 1) return 'Último cupo';
+      return 'Quedan ' + libres + ' cupos';
+    }
+
+    // Reglas de los datos de la consulta. Devuelve los errores encontrados.
+    // (La usará también el motor al confirmar.)
+    const LIMITES = { nombreMin: 3, nombreMax: 60, comentarioMax: 400 };
+    function validarDatosConsulta(datos, cupos) {
+      const errores = {};
+      const nombre = (datos.nombre || '').trim();
+      if (!nombre) errores.nombre = 'Escribe el nombre de tu emprendimiento.';
+      else if (nombre.length < LIMITES.nombreMin) errores.nombre = 'El nombre debe tener al menos 3 caracteres.';
+      else if (nombre.length > LIMITES.nombreMax) errores.nombre = 'El nombre puede tener como máximo 60 caracteres.';
+
+      if (!datos.sector) errores.sector = 'Elige el sector de tu negocio.';
+      else if (!SECTORES.includes(datos.sector)) errores.sector = 'Elige un sector de la lista.';
+
+      const cupo = cupos.find((c) => c.mes === datos.mes);
+      if (!datos.mes) errores.mes = 'Elige el mes en que quieres empezar.';
+      else if (!cupo) errores.mes = 'Ese mes ya no está disponible. Elige otro.';
+      else if (cuposLibres(cupo) === 0) errores.mes = 'Ese mes está completo. Elige otro.';
+
+      if ((datos.comentario || '').length > LIMITES.comentarioMax) errores.comentario = 'El comentario puede tener como máximo 400 caracteres.';
+      return errores;
+    }
+
     // Convierte 1 en "01"
     function dosCifras(n) { return String(n).padStart(2, '0'); }
 
@@ -125,21 +187,24 @@
        ========================================================= */
 
     // Barra superior fija
-    function BarraSuperior() {
+    function BarraSuperior({ cantidad, vista, irA }) {
       return (
         <header className="fixed top-0 inset-x-0 z-20 bg-papel/95 backdrop-blur border-b border-tinta">
           <div className="max-w-7xl mx-auto px-4 sm:px-8 h-16 flex items-center justify-between gap-3">
-            <a href="#inicio" className="font-titulo font-bold leading-none" aria-label="Serena Design & Branding, inicio">
+            <a href="#inicio" onClick={() => irA('catalogo')} className="font-titulo font-bold leading-none" aria-label="Serena Design & Branding, inicio">
               <span className="block text-xl tracking-tight">SERENA<span className="text-acento">/</span></span>
               <span className="block mt-1 text-[10px] sm:text-xs uppercase tracking-[0.18em]">Design &amp; Branding</span>
             </a>
             <nav className="flex items-center gap-1 sm:gap-6 text-sm font-medium">
-              <a href="#catalogo" className="px-2 min-h-[44px] flex items-center whitespace-nowrap hover:text-acento">Catálogo</a>
-              <a href="#mi-consulta"
-                 className="px-3 sm:px-4 min-h-[44px] flex items-center gap-2 whitespace-nowrap bg-tinta text-papel hover:bg-acento transition-colors">
+              <button type="button" onClick={() => irA('catalogo', 'catalogo')}
+                      className={'px-2 min-h-[44px] flex items-center whitespace-nowrap hover:text-acento ' + (vista === 'catalogo' ? 'underline underline-offset-8 decoration-2 decoration-acento' : '')}>
+                Catálogo
+              </button>
+              <button type="button" onClick={() => irA('consulta')}
+                 className={'px-3 sm:px-4 min-h-[44px] flex items-center gap-2 whitespace-nowrap transition-colors ' + (vista === 'consulta' ? 'bg-acento text-tinta' : 'bg-tinta text-papel hover:bg-acento hover:text-tinta')}>
                 Mi consulta
-                <span className="inline-flex items-center justify-center min-w-[22px] h-[22px] px-1 bg-acento text-tinta text-xs font-bold">0</span>
-              </a>
+                <span className={'inline-flex items-center justify-center min-w-[22px] h-[22px] px-1 text-xs font-bold ' + (vista === 'consulta' ? 'bg-tinta text-papel' : 'bg-acento text-tinta')} aria-label={cantidad + ' servicios en tu consulta'}>{cantidad}</span>
+              </button>
             </nav>
           </div>
         </header>
@@ -177,7 +242,7 @@
     }
 
     // Tarjeta de un servicio
-    function TarjetaServicio({ servicio }) {
+    function TarjetaServicio({ servicio, enConsulta, alSumar }) {
       return (
         <article className="group bg-papel border border-tinta p-5 sm:p-6 flex flex-col hover:bg-white transition-colors">
           <div className="flex items-start justify-between gap-4">
@@ -199,18 +264,24 @@
               <span className="text-xs uppercase tracking-widest text-tinta/60">Desde</span>
               <span className="font-titulo font-bold text-2xl tracking-tight">{formatoCLP(servicio.precioDesde)}</span>
             </div>
-            {/* En esta fase el botón todavía no hace nada */}
-            <button type="button"
-                    className="mt-4 w-full min-h-[48px] bg-tinta text-papel font-titulo font-bold hover:bg-acento hover:text-tinta transition-colors">
-              Sumar a mi consulta
-            </button>
+            {enConsulta ? (
+              <button key="en-consulta" type="button" disabled
+                      className="mt-4 w-full min-h-[48px] bg-acento text-tinta font-titulo font-bold cursor-default">
+                ✓ En tu consulta
+              </button>
+            ) : (
+              <button key="sumar" type="button" onClick={() => alSumar(servicio.id)}
+                      className="mt-4 w-full min-h-[48px] bg-tinta text-papel font-titulo font-bold hover:bg-acento hover:text-tinta transition-colors">
+                Sumar a mi consulta
+              </button>
+            )}
           </div>
         </article>
       );
     }
 
     // Un área con sus servicios
-    function SeccionArea({ area, numero }) {
+    function SeccionArea({ area, numero, idsEnConsulta, alSumar }) {
       const serviciosDelArea = SERVICIOS.filter((s) => s.area === area.id);
       return (
         <section id={'area-' + area.id} className="py-12 sm:py-16 border-t border-tinta">
@@ -221,7 +292,10 @@
               <p className="mt-4 text-tinta/70 max-w-sm">{area.descripcion}</p>
             </div>
             <div className="lg:col-span-8 grid gap-4 sm:grid-cols-2">
-              {serviciosDelArea.map((s) => <TarjetaServicio key={s.id} servicio={s} />)}
+              {serviciosDelArea.map((s) => (
+                <TarjetaServicio key={s.id} servicio={s}
+                                 enConsulta={idsEnConsulta.includes(s.id)} alSumar={alSumar} />
+              ))}
             </div>
           </div>
         </section>
@@ -229,12 +303,279 @@
     }
 
     // Catálogo completo: las cinco áreas una debajo de otra
-    function Catalogo() {
+    function Catalogo({ idsEnConsulta, alSumar }) {
       return (
         <main id="catalogo" className="px-4 sm:px-8 pt-12 pb-16">
           <div className="max-w-7xl mx-auto">
             <h2 className="font-titulo text-sm uppercase tracking-[0.25em] mb-6">Catálogo de servicios</h2>
-            {AREAS.map((a, i) => <SeccionArea key={a.id} area={a} numero={i + 1} />)}
+            {AREAS.map((a, i) => (
+              <SeccionArea key={a.id} area={a} numero={i + 1} idsEnConsulta={idsEnConsulta} alSumar={alSumar} />
+            ))}
+          </div>
+        </main>
+      );
+    }
+
+    // Formulario de la consulta
+    function FormularioConsulta({ datos, cambiar, tocados, marcarTocado, cupos, alConfirmar, confirmando, intentoFallido }) {
+      const errores = validarDatosConsulta(datos, cupos);
+      const ver = (campo) => tocados[campo] && errores[campo];   // mostrar error solo si ya se tocó el campo
+      const claseCampo = (campo) =>
+        'mt-2 w-full min-h-[48px] px-4 bg-white border-2 text-base outline-none focus:border-acento ' +
+        (ver(campo) ? 'border-red-600' : 'border-tinta');
+      const Error = ({ campo }) => ver(campo)
+        ? <p id={'error-' + campo} className="mt-2 text-sm font-medium text-red-700">{errores[campo]}</p> : null;
+
+      return (
+        <section className="mt-12" aria-labelledby="titulo-datos">
+          <h2 id="titulo-datos" className="font-titulo font-bold text-3xl tracking-tight">Tus datos</h2>
+          <p className="mt-1 text-sm text-tinta/70">Los campos marcados con * son obligatorios.</p>
+
+          {/* Nombre del emprendimiento */}
+          <div className="mt-6">
+            <label htmlFor="campo-nombre" className="font-medium">Nombre del emprendimiento *</label>
+            <input id="campo-nombre" type="text" autoComplete="organization" maxLength={LIMITES.nombreMax}
+                   value={datos.nombre}
+                   onChange={(e) => cambiar('nombre', e.target.value)}
+                   onBlur={() => marcarTocado('nombre')}
+                   aria-invalid={!!ver('nombre')} aria-describedby={ver('nombre') ? 'error-nombre' : undefined}
+                   className={claseCampo('nombre')} placeholder="Ej.: Café del Faro" />
+            <Error campo="nombre" />
+          </div>
+
+          {/* Sector */}
+          <div className="mt-6">
+            <label htmlFor="campo-sector" className="font-medium">Sector *</label>
+            <select id="campo-sector" value={datos.sector}
+                    onChange={(e) => { cambiar('sector', e.target.value); marcarTocado('sector'); }}
+                    onBlur={() => marcarTocado('sector')}
+                    aria-invalid={!!ver('sector')} aria-describedby={ver('sector') ? 'error-sector' : undefined}
+                    className={claseCampo('sector')}>
+              <option value="">Elige una opción</option>
+              {SECTORES.map((r) => <option key={r} value={r}>{r}</option>)}
+            </select>
+            <Error campo="sector" />
+          </div>
+
+          {/* Mes de inicio con su cupo */}
+          <fieldset className="mt-6" aria-describedby={ver('mes') ? 'error-mes' : undefined}>
+            <legend className="font-medium">Mes de inicio *</legend>
+            <div className="mt-2 grid gap-2 sm:grid-cols-3">
+              {cupos.map((c) => {
+                const completo = cuposLibres(c) === 0;
+                const elegido = datos.mes === c.mes;
+                const ultimo = cuposLibres(c) === 1;
+                return (
+                  <label key={c.mes}
+                         className={'min-h-[64px] px-4 py-3 border-2 flex items-center gap-3 ' +
+                           (completo ? 'border-tinta/20 text-tinta/40 bg-stone-100 cursor-not-allowed'
+                                     : elegido ? 'border-acento bg-white cursor-pointer'
+                                               : 'border-tinta bg-white cursor-pointer hover:border-acento')}>
+                    <input type="radio" name="mes" value={c.mes} checked={elegido} disabled={completo}
+                           onChange={() => { cambiar('mes', c.mes); marcarTocado('mes'); }}
+                           className="w-5 h-5 accent-[#ff4f1a]" />
+                    <span>
+                      <span className="block font-titulo font-bold">{nombreMes(c.mes)}</span>
+                      <span className={'block text-sm ' + (completo ? '' : ultimo ? 'text-acento font-semibold' : 'text-tinta/70')}>
+                        {estadoCupo(c)}
+                      </span>
+                    </span>
+                  </label>
+                );
+              })}
+            </div>
+            <Error campo="mes" />
+          </fieldset>
+
+          {/* Comentario */}
+          <div className="mt-6">
+            <label htmlFor="campo-comentario" className="font-medium">Comentario <span className="text-tinta/60 font-normal">(opcional)</span></label>
+            <textarea id="campo-comentario" rows={4} maxLength={LIMITES.comentarioMax}
+                      value={datos.comentario}
+                      onChange={(e) => cambiar('comentario', e.target.value)}
+                      onBlur={() => marcarTocado('comentario')}
+                      className={claseCampo('comentario') + ' py-3'}
+                      placeholder="Nos gustaría saber más sobre tu proyecto. Si quieres, compártelo aquí en unas líneas." />
+            <p className={'mt-1 text-xs text-right ' + (datos.comentario.length >= LIMITES.comentarioMax ? 'text-acento font-semibold' : 'text-tinta/60')}>
+              {datos.comentario.length} / {LIMITES.comentarioMax}
+            </p>
+            <Error campo="comentario" />
+          </div>
+
+          {/* Confirmar */}
+          <div className="mt-10 border-t border-tinta pt-6">
+            {intentoFallido && Object.keys(errores).length > 0 && (
+              <p role="alert" className="mb-4 p-4 border-2 border-red-600 bg-red-50 text-red-800 text-sm font-medium">
+                No pudimos confirmar tu consulta. Revisa los campos marcados en rojo.
+              </p>
+            )}
+            <button type="button" onClick={alConfirmar} disabled={confirmando}
+                    className="w-full min-h-[56px] bg-acento text-tinta font-titulo font-bold text-lg hover:bg-tinta hover:text-papel transition-colors disabled:opacity-60 disabled:cursor-wait">
+              {confirmando ? 'Confirmando…' : 'Confirmar consulta'}
+            </button>
+            <p className="mt-3 text-xs text-tinta/60">
+              Al confirmar se reserva un cupo del mes elegido y recibirás un código para tu consulta.
+            </p>
+          </div>
+        </section>
+      );
+    }
+
+    // Pantalla «Mi consulta»
+    function PantallaConsulta({ idsEnConsulta, alQuitar, irA, formulario }) {
+      // Busca cada servicio por su id, en el orden en que se sumó
+      const lineas = idsEnConsulta
+        .map((id) => SERVICIOS.find((s) => s.id === id))
+        .filter(Boolean);
+      const total = lineas.reduce((suma, s) => suma + s.precioDesde, 0);
+      const nombreArea = (id) => (AREAS.find((a) => a.id === id) || {}).nombre;
+
+      return (
+        <main id="mi-consulta" className="px-4 sm:px-8 pt-28 pb-16 min-h-[70vh]">
+          <div className="max-w-3xl mx-auto">
+            <p className="font-titulo text-sm uppercase tracking-[0.25em] text-acento">Tu selección</p>
+            <h1 className="mt-2 font-titulo font-bold text-5xl sm:text-6xl tracking-tight leading-none">Mi consulta</h1>
+
+            {lineas.length === 0 ? (
+              // Estado vacío
+              <div className="mt-10 border border-tinta p-6 sm:p-8">
+                <p className="font-titulo font-bold text-2xl">Tu consulta está vacía.</p>
+                <p className="mt-2 text-tinta/70">Suma servicios desde el catálogo para armar tu consulta y ver un total estimado.</p>
+                <button type="button" onClick={() => irA('catalogo', 'catalogo')}
+                        className="mt-6 inline-flex items-center gap-3 min-h-[48px] px-6 bg-tinta text-papel font-titulo font-bold hover:bg-acento hover:text-tinta transition-colors">
+                  Ir al catálogo <span aria-hidden="true">→</span>
+                </button>
+              </div>
+            ) : (
+              <>
+                <ul className="mt-10 border-t border-tinta">
+                  {lineas.map((s) => (
+                    <li key={s.id} className="border-b border-tinta py-5 flex items-start gap-4">
+                      <div className="text-acento shrink-0 pt-1"><Icono nombre={s.icono} /></div>
+                      <div className="flex-1 min-w-0">
+                        <p className="text-xs uppercase tracking-widest text-tinta/60">{nombreArea(s.area)}</p>
+                        <p className="font-titulo font-bold text-xl leading-tight">{s.nombre}</p>
+                        <p className="mt-1 text-sm text-tinta/70">{s.plazoDias} días hábiles · desde {formatoCLP(s.precioDesde)}</p>
+                      </div>
+                      <button type="button" onClick={() => alQuitar(s.id)}
+                              aria-label={'Quitar ' + s.nombre}
+                              className="shrink-0 min-h-[44px] px-3 border border-tinta text-sm font-medium hover:bg-tinta hover:text-papel transition-colors">
+                        Quitar
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+
+                <div className="mt-8 bg-tinta text-papel p-6">
+                  <div className="flex items-baseline justify-between gap-4">
+                    <span className="text-xs uppercase tracking-widest text-papel/60">Total estimado</span>
+                    <span className="font-titulo font-bold text-3xl sm:text-4xl tracking-tight">
+                      <span className="text-base font-medium text-papel/60">desde </span>{formatoCLP(total)}
+                    </span>
+                  </div>
+                  <p className="mt-3 text-xs text-papel/60">
+                    Suma de los precios «desde» de {lineas.length} {lineas.length === 1 ? 'servicio' : 'servicios'}. Es orientativo: el estudio confirma el valor final.
+                  </p>
+                </div>
+
+                <button type="button" onClick={() => irA('catalogo', 'catalogo')}
+                        className="mt-6 min-h-[44px] text-sm font-medium underline underline-offset-4 hover:text-acento">
+                  ← Seguir sumando servicios
+                </button>
+
+                <FormularioConsulta {...formulario} />
+              </>
+            )}
+          </div>
+        </main>
+      );
+    }
+
+    // WhatsApp del estudio. Vacío = la persona elige a quién enviarlo.
+    // Cuando el estudio tenga su número, ponerlo aquí con código de país y sin «+» ni espacios, ej.: '56912345678'
+    const WHATSAPP_ESTUDIO = '';
+
+    // Arma el texto de la consulta para compartir
+    function textoParaCompartir(registro) {
+      const lineas = [
+        '*Consulta ' + registro.codigo + ' · Serena Design & Branding*',
+        '',
+        'Emprendimiento: ' + registro.datos.nombre,
+        'Sector: ' + registro.datos.sector,
+        'Mes de inicio: ' + nombreMes(registro.datos.mes),
+        '',
+        '*Servicios:*',
+        ...registro.lineas.map((l) => '• ' + l.nombre + ' (desde ' + formatoCLP(l.precioAplicado) + ')'),
+        '',
+        '*Total estimado: desde ' + formatoCLP(registro.total) + '*',
+      ];
+      if (registro.datos.comentario) lineas.push('', 'Comentario: ' + registro.datos.comentario);
+      lineas.push('', 'Valores orientativos; el estudio confirma el precio final.');
+      return lineas.join('\n');
+    }
+
+    // Dirección que abre WhatsApp con el texto ya escrito
+    function enlaceWhatsApp(registro) {
+      const base = WHATSAPP_ESTUDIO ? 'https://wa.me/' + WHATSAPP_ESTUDIO : 'https://wa.me/';
+      return base + '?text=' + encodeURIComponent(textoParaCompartir(registro));
+    }
+
+    // Pantalla de consulta confirmada
+    function PantallaConfirmada({ registro, irA }) {
+      if (!registro) return null;
+      return (
+        <main className="px-4 sm:px-8 pt-28 pb-16 min-h-[70vh]">
+          <div className="max-w-3xl mx-auto">
+            <p className="font-titulo text-sm uppercase tracking-[0.25em] text-acento">Consulta confirmada</p>
+            <h1 className="mt-2 font-titulo font-bold text-4xl sm:text-5xl tracking-tight leading-tight">¡Gracias, {registro.datos.nombre}!</h1>
+            <p className="mt-3 text-tinta/70">Guardamos tu consulta. El estudio te contactará para confirmar el valor final.</p>
+
+            <div className="mt-8 bg-tinta text-papel p-6 sm:p-8">
+              <p className="text-xs uppercase tracking-widest text-papel/60">Tu código</p>
+              <p className="mt-1 font-titulo font-bold text-6xl sm:text-7xl tracking-tight text-acento">{registro.codigo}</p>
+              <p className="mt-3 text-sm text-papel/70">Guárdalo: te servirá para cualquier consulta con el estudio.</p>
+            </div>
+
+            <dl className="mt-8 grid grid-cols-2 gap-x-4 gap-y-4 text-sm">
+              <div><dt className="text-xs uppercase tracking-widest text-tinta/60">Sector</dt><dd className="font-medium">{registro.datos.sector}</dd></div>
+              <div><dt className="text-xs uppercase tracking-widest text-tinta/60">Mes de inicio</dt><dd className="font-medium">{nombreMes(registro.datos.mes)}</dd></div>
+              {registro.datos.comentario && (
+                <div className="col-span-2"><dt className="text-xs uppercase tracking-widest text-tinta/60">Comentario</dt><dd className="break-words">{registro.datos.comentario}</dd></div>
+              )}
+            </dl>
+
+            <ul className="mt-8 border-t border-tinta">
+              {registro.lineas.map((l) => (
+                <li key={l.servicioId} className="border-b border-tinta py-4 flex justify-between gap-4">
+                  <span className="font-medium">{l.nombre}</span>
+                  <span className="shrink-0">desde {formatoCLP(l.precioAplicado)}</span>
+                </li>
+              ))}
+            </ul>
+            <div className="mt-4 flex items-baseline justify-between gap-4">
+              <span className="text-xs uppercase tracking-widest text-tinta/60">Total estimado</span>
+              <span className="font-titulo font-bold text-3xl tracking-tight">
+                <span className="text-base font-medium text-tinta/60">desde </span>{formatoCLP(registro.total)}
+              </span>
+            </div>
+            <p className="mt-2 text-xs text-tinta/60">Precios guardados con la versión {registro.versionCatalogo} del catálogo.</p>
+
+            <div className="mt-10 flex flex-col sm:flex-row gap-3">
+              <a href={enlaceWhatsApp(registro)} target="_blank" rel="noopener noreferrer"
+                 className="inline-flex items-center justify-center gap-3 min-h-[52px] px-6 bg-[#25D366] text-tinta font-titulo font-bold hover:bg-tinta hover:text-papel transition-colors">
+                <svg viewBox="0 0 24 24" className="w-5 h-5" fill="currentColor" aria-hidden="true">
+                  <path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2zm0 18.2c-1.5 0-3-.4-4.2-1.2l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8-.2-.1-.4-.1-.6.1l-.8 1c-.1.2-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.2-.4.2-.4.7-1.3.1-.2 0-.3 0-.4l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5a1 1 0 0 0-.7.3 3 3 0 0 0-.9 2.2 5.2 5.2 0 0 0 1.1 2.8 11.9 11.9 0 0 0 4.6 4c1.7.7 2.3.8 3.2.7.5-.1 1.5-.6 1.7-1.2.2-.6.2-1.1.2-1.2-.1-.1-.3-.2-.5-.3z"/>
+                </svg>
+                Enviar por WhatsApp
+              </a>
+              <button type="button" onClick={() => irA('catalogo', 'catalogo')}
+                      className="inline-flex items-center justify-center gap-3 min-h-[52px] px-6 border-2 border-tinta font-titulo font-bold hover:bg-tinta hover:text-papel transition-colors">
+                Volver al catálogo <span aria-hidden="true">→</span>
+              </button>
+            </div>
+            <p className="mt-3 text-xs text-tinta/60">
+              WhatsApp se abrirá con tu consulta ya escrita. Tú eliges a quién enviarla.
+            </p>
           </div>
         </main>
       );
@@ -260,11 +601,117 @@
 
     // La aplicación: une todas las piezas
     function App() {
+      // La consulta guarda solo los ids de los servicios elegidos
+      const [idsEnConsulta, setIdsEnConsulta] = React.useState([]);
+
+      // Sumar un servicio: si su id ya está en la lista, no se añade otra vez
+      function sumarServicio(id) {
+        setIdsEnConsulta((actual) => (actual.includes(id) ? actual : [...actual, id]));
+      }
+
+      // Quitar un servicio de la consulta
+      function quitarServicio(id) {
+        setIdsEnConsulta((actual) => actual.filter((x) => x !== id));
+      }
+
+      // Cupos de los meses y datos del formulario
+      const [cupos, setCupos] = React.useState(() => crearCuposDeEjemplo());
+      const [datos, setDatos] = React.useState({ nombre: '', sector: '', mes: '', comentario: '' });
+      const [tocados, setTocados] = React.useState({});
+      const cambiar = (campo, valor) => setDatos((d) => ({ ...d, [campo]: valor }));
+      const marcarTocado = (campo) => setTocados((t) => ({ ...t, [campo]: true }));
+
+      // Consultas confirmadas (registros) y estado de la confirmación
+      const [registros, setRegistros] = React.useState([]);
+      const [ultimaConfirmada, setUltimaConfirmada] = React.useState(null);
+      const [confirmando, setConfirmando] = React.useState(false);
+      const [intentoFallido, setIntentoFallido] = React.useState(false);
+
+      // Siguiente código: SDB-001, SDB-002… (continúa desde el mayor guardado)
+      function siguienteCodigo(lista) {
+        const mayor = lista.reduce((m, r) => Math.max(m, Number(r.codigo.split('-')[1]) || 0), 0);
+        return 'SDB-' + String(mayor + 1).padStart(3, '0');
+      }
+
+      // Confirmar la consulta
+      function confirmarConsulta() {
+        if (confirmando) return;
+        setConfirmando(true);
+
+        // 1. Comprobar todo
+        const errores = validarDatosConsulta(datos, cupos);
+        const lineasServicios = idsEnConsulta.map((id) => SERVICIOS.find((s) => s.id === id)).filter(Boolean);
+        if (lineasServicios.length === 0) errores.servicios = 'Suma al menos un servicio.';
+        if (Object.keys(errores).length > 0) {
+          setTocados({ nombre: true, sector: true, mes: true, comentario: true });
+          setIntentoFallido(true);
+          setConfirmando(false);
+          return; // no se toca nada: los datos escritos se conservan
+        }
+
+        // 2. Armar el registro con los precios de este momento
+        const ahora = new Date().toISOString();
+        const lineas = lineasServicios.map((s) => ({
+          servicioId: s.id, nombre: s.nombre, area: s.area,
+          precioAplicado: s.precioDesde, plazoDias: s.plazoDias, cantidad: 1,
+        }));
+        const registro = {
+          id: 'reg-' + Date.now() + '-' + Math.random().toString(36).slice(2, 7),
+          codigo: siguienteCodigo(registros),
+          estado: 'confirmada',
+          fecha: ahora,
+          versionCatalogo: VERSION_CATALOGO,
+          lineas,
+          total: lineas.reduce((suma, l) => suma + l.precioAplicado * l.cantidad, 0),
+          datos: { nombre: datos.nombre.trim(), sector: datos.sector, mes: datos.mes, comentario: datos.comentario.trim() },
+          historial: [{ fecha: ahora, accion: 'Consulta confirmada' }],
+        };
+
+        // 3. Guardar, bajar el cupo y vaciar la consulta
+        setRegistros((r) => [...r, registro]);
+        setCupos((cs) => cs.map((c) => (c.mes === registro.datos.mes ? { ...c, ocupados: c.ocupados + 1 } : c)));
+        setIdsEnConsulta([]);
+        setDatos({ nombre: '', sector: '', mes: '', comentario: '' });
+        setTocados({});
+        setIntentoFallido(false);
+        setUltimaConfirmada(registro);
+        setConfirmando(false);
+        irA('confirmada');
+      }
+
+      // Qué pantalla se ve: 'catalogo', 'consulta' o 'confirmada'
+      const [vista, setVista] = React.useState('catalogo');
+      // Dónde colocar la página después de cambiar de pantalla:
+      // 'arriba' = al principio; 'catalogo' = directamente en la lista de servicios
+      const [posicion, setPosicion] = React.useState({ lugar: 'arriba', n: 0 });
+      function irA(destino, lugar = 'arriba') {
+        setVista(destino);
+        setPosicion((p) => ({ lugar, n: p.n + 1 }));
+      }
+      // Cuando la pantalla ya se dibujó, mueve la página al lugar pedido
+      React.useEffect(() => {
+        const destino = posicion.lugar === 'catalogo' ? document.getElementById('catalogo') : null;
+        if (destino) destino.scrollIntoView({ behavior: 'auto', block: 'start' });
+        else window.scrollTo(0, 0);
+      }, [posicion]);
+
       return (
         <>
-          <BarraSuperior />
-          <Presentacion />
-          <Catalogo />
+          <BarraSuperior cantidad={idsEnConsulta.length} vista={vista} irA={irA} />
+          {vista === 'catalogo' ? (
+            <>
+              <Presentacion />
+              <Catalogo idsEnConsulta={idsEnConsulta} alSumar={sumarServicio} />
+            </>
+          ) : (
+            vista === 'consulta' ? (
+              <PantallaConsulta idsEnConsulta={idsEnConsulta} alQuitar={quitarServicio} irA={irA}
+                                formulario={{ datos, cambiar, tocados, marcarTocado, cupos,
+                                              alConfirmar: confirmarConsulta, confirmando, intentoFallido }} />
+            ) : (
+              <PantallaConfirmada registro={ultimaConfirmada} irA={irA} />
+            )
+          )}
           <Pie />
         </>
       );
