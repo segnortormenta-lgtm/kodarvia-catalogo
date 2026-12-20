@@ -96,6 +96,32 @@
       };
     }
 
+    /* ---------------------------------------------------------
+       ROLES DE DEMOSTRACIÓN (sin contraseñas: no hay servidor)
+       Las acciones del público (sumar, quitar, revisar, confirmar) no necesitan rol.
+       Las acciones internas llevan «actor» y el motor comprueba su permiso.
+       --------------------------------------------------------- */
+    const PERSONAS = [
+      { id: 'ana',   nombre: 'Ana',   rol: 'editora' },
+      { id: 'bruno', nombre: 'Bruno', rol: 'revisor' },
+      { id: 'carla', nombre: 'Carla', rol: 'auditora' },
+    ];
+    const ROLES = {
+      editora:  { nombre: 'Editora',  descripcion: 'Propone cambios en el catálogo y los cupos. No aprueba ni corrige consultas.' },
+      revisor:  { nombre: 'Revisor',  descripcion: 'Aprueba o rechaza propuestas ajenas. Corrige y da de baja consultas.' },
+      auditora: { nombre: 'Auditora', descripcion: 'Solo consulta: ve la bandeja, el historial y las propuestas, y exporta. No cambia nada.' },
+    };
+    // Qué comandos internos puede ejecutar cada rol
+    const PERMISOS = {
+      editora:  ['PROPONER_CAMBIO'],
+      revisor:  ['APROBAR_PROPUESTA', 'RECHAZAR_PROPUESTA', 'CORREGIR_REGISTRO', 'DAR_DE_BAJA'],
+      auditora: [],
+    };
+    const COMANDOS_INTERNOS = ['PROPONER_CAMBIO', 'APROBAR_PROPUESTA', 'RECHAZAR_PROPUESTA', 'CORREGIR_REGISTRO', 'DAR_DE_BAJA'];
+    const buscarPersona = (id) => PERSONAS.find((x) => x.id === id);
+    const puede = (personaId, tipo) => { const x = buscarPersona(personaId); return !!x && PERMISOS[x.rol].includes(tipo); };
+    const nombreConRol = (personaId) => { const x = buscarPersona(personaId); return x ? x.nombre + ' (' + ROLES[x.rol].nombre + ')' : 'desconocido'; };
+
     // Estados de una consulta confirmada
     const ESTADOS_REGISTRO = { confirmada: 'Confirmada', baja: 'Dada de baja' };
 
@@ -167,6 +193,150 @@
 
     // Convierte 1 en "01"
     function dosCifras(n) { return String(n).padStart(2, '0'); }
+
+    /* =========================================================
+       CAMBIOS DE CONFIGURACIÓN (propuestas del editor)
+       Tipos: EDITAR_SERVICIO, DESACTIVAR_SERVICIO, REACTIVAR_SERVICIO, CAMBIAR_CAPACIDAD
+       validarCambio: devuelve el motivo si NO se puede aplicar (o null si se puede).
+       Se valida al proponer y OTRA VEZ al aprobar (algo pudo cambiar mientras tanto).
+       ========================================================= */
+    const LIMITES_CONFIG = { precioMax: 100000000, plazoMax: 365, capacidadMax: 50, incluyeMax: 6 };
+    const ICONO_POR_AREA = { branding: 'estrella', web: 'pagina', marketing: 'megafono', grafico: 'tarjeta', ilustracion: 'imagen' };
+
+    // Id estable para un servicio nuevo, a partir del nombre: «Podcast de marca» -> «srv-podcast-de-marca».
+    // Si ya existe (en el catálogo o en una propuesta de alta pendiente), se añade -2, -3…
+    function idParaServicioNuevo(estado, nombre) {
+      const base = 'srv-' + (normalizar(nombre).replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'servicio');
+      const usados = new Set([
+        ...estado.catalogo.servicios.map((s) => s.id),
+        ...(estado.propuestas || []).filter((x) => x.estado === 'pendiente' && x.cambio.tipo === 'ALTA_SERVICIO').map((x) => x.cambio.servicio.id),
+      ]);
+      if (!usados.has(base)) return base;
+      let n = 2; while (usados.has(base + '-' + n)) n++;
+      return base + '-' + n;
+    }
+    // ¿Está el servicio en la consulta que se está armando ahora mismo?
+    const enConsultaEnCurso = (estado, servicioId) => estado.consulta.ids.includes(servicioId);
+
+    // En cuántas consultas confirmadas aparece un servicio
+    function usosDeServicio(estado, servicioId) {
+      return estado.registros.filter((r) => r.lineas.some((l) => l.servicioId === servicioId)).length;
+    }
+
+    function validarCambio(estado, cambio) {
+      if (!cambio || typeof cambio !== 'object') return 'El cambio no es válido.';
+      const servicio = cambio.servicioId ? estado.catalogo.servicios.find((s) => s.id === cambio.servicioId) : null;
+      switch (cambio.tipo) {
+        case 'EDITAR_SERVICIO': {
+          if (!servicio) return 'Ese servicio no existe.';
+          const c = cambio.campos || {};
+          const claves = Object.keys(c);
+          if (claves.length === 0) return 'No hay ningún cambio.';
+          if (claves.some((k) => !['nombre', 'precioDesde', 'plazoDias', 'incluye'].includes(k))) return 'Solo se pueden cambiar nombre, precio, plazo y qué incluye.';
+          if (c.nombre !== undefined && (typeof c.nombre !== 'string' || c.nombre.trim().length < 3 || c.nombre.trim().length > 60)) return 'El nombre debe tener entre 3 y 60 caracteres.';
+          if (c.precioDesde !== undefined && (!Number.isInteger(c.precioDesde) || c.precioDesde < 1 || c.precioDesde > LIMITES_CONFIG.precioMax)) return 'El precio debe ser un número entero de pesos, mayor que 0.';
+          if (c.plazoDias !== undefined && (!Number.isInteger(c.plazoDias) || c.plazoDias < 1 || c.plazoDias > LIMITES_CONFIG.plazoMax)) return 'El plazo debe ser de 1 a 365 días hábiles.';
+          if (c.incluye !== undefined && (!Array.isArray(c.incluye) || c.incluye.length < 1 || c.incluye.length > LIMITES_CONFIG.incluyeMax || c.incluye.some((x) => typeof x !== 'string' || !x.trim()))) return '«Qué incluye» debe tener entre 1 y 6 líneas con texto.';
+          const igual = claves.every((k) => JSON.stringify(k === 'nombre' ? c[k].trim() : c[k]) === JSON.stringify(servicio[k]));
+          if (igual) return 'Los valores propuestos son iguales a los actuales.';
+          return null;
+        }
+        case 'DESACTIVAR_SERVICIO':
+          if (!servicio) return 'Ese servicio no existe.';
+          if (servicio.activo === false) return 'Ese servicio ya está desactivado.';
+          return null;
+        case 'REACTIVAR_SERVICIO':
+          if (!servicio) return 'Ese servicio no existe.';
+          if (servicio.activo !== false) return 'Ese servicio ya está activo.';
+          return null;
+        case 'ALTA_SERVICIO': {
+          const n = cambio.servicio || {};
+          if (typeof n.id !== 'string' || !/^srv-[a-z0-9-]+$/.test(n.id)) return 'El id del servicio nuevo no es válido.';
+          if (estado.catalogo.servicios.some((s) => s.id === n.id)) return 'Ya existe un servicio con el id ' + n.id + '.';
+          if (typeof n.nombre !== 'string' || n.nombre.trim().length < 3 || n.nombre.trim().length > 60) return 'El nombre debe tener entre 3 y 60 caracteres.';
+          if (estado.catalogo.servicios.some((s) => normalizar(s.nombre) === normalizar(n.nombre.trim()))) return 'Ya hay un servicio llamado «' + n.nombre.trim() + '».';
+          if (!AREAS.some((a) => a.id === n.area)) return 'Elige un área válida.';
+          if (!Number.isInteger(n.precioDesde) || n.precioDesde < 1 || n.precioDesde > LIMITES_CONFIG.precioMax) return 'El precio debe ser un número entero de pesos, mayor que 0.';
+          if (!Number.isInteger(n.plazoDias) || n.plazoDias < 1 || n.plazoDias > LIMITES_CONFIG.plazoMax) return 'El plazo debe ser de 1 a 365 días hábiles.';
+          if (!Array.isArray(n.incluye) || n.incluye.length < 1 || n.incluye.length > LIMITES_CONFIG.incluyeMax || n.incluye.some((x) => typeof x !== 'string' || !x.trim())) return '«Qué incluye» debe tener entre 1 y 6 líneas con texto.';
+          return null;
+        }
+        case 'BORRAR_SERVICIO': {
+          if (!servicio) return 'Ese servicio no existe.';
+          const usos = usosDeServicio(estado, servicio.id);
+          if (usos > 0) return '«' + servicio.nombre + '» ya aparece en ' + usos + (usos === 1 ? ' consulta' : ' consultas') + ', así que no se puede borrar. Puedes desactivarlo: deja de verse en el catálogo y las consultas lo conservan.';
+          if (enConsultaEnCurso(estado, servicio.id)) return '«' + servicio.nombre + '» está en una consulta que se está armando, así que no se puede borrar. Puedes desactivarlo.';
+          return null;
+        }
+        case 'CAMBIAR_CAPACIDAD': {
+          const cupo = estado.cupos.find((c) => c.mes === cambio.mes);
+          if (!cupo) return 'Ese mes no existe.';
+          if (!Number.isInteger(cambio.capacidad) || cambio.capacidad < 0 || cambio.capacidad > LIMITES_CONFIG.capacidadMax) return 'La capacidad debe ser un número entero de 0 a 50.';
+          if (cambio.capacidad < cupo.ocupados) return 'No se puede bajar la capacidad de ' + nombreMes(cupo.mes) + ' a ' + cambio.capacidad + ': ya hay ' + cupo.ocupados + ' consultas confirmadas para ese mes.';
+          if (cambio.capacidad === cupo.capacidad) return 'La capacidad propuesta es igual a la actual.';
+          return null;
+        }
+        default:
+          return 'Tipo de cambio no reconocido.';
+      }
+    }
+
+    // Aplica un cambio YA validado. Los cambios del catálogo crean una versión nueva.
+    function aplicarCambio(estado, cambio) {
+      const catalogoNuevo = (servicios) => ({ ...estado, catalogo: { version: estado.catalogo.version + 1, servicios } });
+      const servicios = estado.catalogo.servicios;
+      switch (cambio.tipo) {
+        case 'EDITAR_SERVICIO': {
+          const campos = { ...cambio.campos };
+          if (campos.nombre !== undefined) campos.nombre = campos.nombre.trim();
+          if (campos.incluye !== undefined) campos.incluye = campos.incluye.map((x) => x.trim());
+          return catalogoNuevo(servicios.map((s) => (s.id === cambio.servicioId ? { ...s, ...campos } : s)));
+        }
+        case 'DESACTIVAR_SERVICIO': return catalogoNuevo(servicios.map((s) => (s.id === cambio.servicioId ? { ...s, activo: false } : s)));
+        case 'REACTIVAR_SERVICIO': return catalogoNuevo(servicios.map((s) => (s.id === cambio.servicioId ? { ...s, activo: true } : s)));
+        case 'ALTA_SERVICIO': {
+          const n = cambio.servicio;
+          return catalogoNuevo([...servicios, {
+            id: n.id, area: n.area, nombre: n.nombre.trim(), icono: ICONO_POR_AREA[n.area] || 'estrella',
+            incluye: n.incluye.map((x) => x.trim()), plazoDias: n.plazoDias, precioDesde: n.precioDesde, activo: true,
+          }]);
+        }
+        case 'BORRAR_SERVICIO': return catalogoNuevo(servicios.filter((s) => s.id !== cambio.servicioId));
+        case 'CAMBIAR_CAPACIDAD': return { ...estado, cupos: estado.cupos.map((c) => (c.mes === cambio.mes ? { ...c, capacidad: cambio.capacidad } : c)) };
+        default: return estado;
+      }
+    }
+
+    // Texto «antes → después» de un cambio (vista previa). Usa el estado indicado como «antes».
+    function describirCambio(estado, cambio) {
+      const s = cambio.servicioId ? estado.catalogo.servicios.find((x) => x.id === cambio.servicioId) : null;
+      const nombre = s ? s.nombre : (cambio.servicioId || '');
+      switch (cambio.tipo) {
+        case 'EDITAR_SERVICIO': {
+          const c = cambio.campos || {};
+          const lineas = [];
+          if (c.nombre !== undefined) lineas.push('Nombre de «' + nombre + '»: ' + nombre + ' → ' + c.nombre.trim());
+          if (c.precioDesde !== undefined) lineas.push('Precio de «' + nombre + '»: ' + formatoCLP(s ? s.precioDesde : 0) + ' → ' + formatoCLP(c.precioDesde));
+          if (c.plazoDias !== undefined) lineas.push('Plazo de «' + nombre + '»: ' + (s ? s.plazoDias : '?') + ' → ' + c.plazoDias + ' días hábiles');
+          if (c.incluye !== undefined) lineas.push('Qué incluye «' + nombre + '»: ' + c.incluye.map((x) => x.trim()).join(' · '));
+          return lineas;
+        }
+        case 'DESACTIVAR_SERVICIO': return ['Desactivar «' + nombre + '» (deja de verse en el catálogo; las consultas que ya lo tienen lo conservan)'];
+        case 'REACTIVAR_SERVICIO': return ['Reactivar «' + nombre + '» (vuelve a verse en el catálogo)'];
+        case 'ALTA_SERVICIO': {
+          const n = cambio.servicio || {};
+          const area = (AREAS.find((a) => a.id === n.area) || {}).nombre || n.area;
+          return ['Nuevo servicio «' + String(n.nombre || '').trim() + '» en ' + area + ': desde ' + formatoCLP(n.precioDesde || 0) + ' · ' + n.plazoDias + ' días hábiles',
+                  'Id estable: ' + n.id, 'Incluye: ' + (n.incluye || []).map((x) => x.trim()).join(' · ')];
+        }
+        case 'BORRAR_SERVICIO': return ['Borrar «' + nombre + '» definitivamente (no aparece en ninguna consulta)'];
+        case 'CAMBIAR_CAPACIDAD': {
+          const cupo = estado.cupos.find((x) => x.mes === cambio.mes);
+          return ['Capacidad de ' + nombreMes(cambio.mes) + ': ' + (cupo ? cupo.capacidad : '?') + ' → ' + cambio.capacidad + ' consultas'];
+        }
+        default: return ['Cambio no reconocido'];
+      }
+    }
 
     /* =========================================================
        MOTOR DE REGLAS
@@ -280,7 +450,7 @@
           if (Object.keys(errores).length > 0) return fallo('DATOS_INVALIDOS', 'No se guardó la corrección: ' + Object.values(errores).join(' '), errores);
 
           const ahora = reloj.ahora();
-          const ajuste = { id: reloj.nuevoId('aj'), fecha: ahora, motivo, cambios, revisionAnterior: r.revision || 1 };
+          const ajuste = { id: reloj.nuevoId('aj'), fecha: ahora, motivo, cambios, revisionAnterior: r.revision || 1, autor: datos.actor };
           const describir = (c, v) => (c === 'mes' ? nombreMes(v) : (v || '(vacío)'));
           const resumenCambios = Object.entries(cambios).map(([c, v]) => c + ': ' + describir(c, v.antes) + ' → ' + describir(c, v.despues)).join('; ');
           const registro = {
@@ -288,7 +458,7 @@
             datosOriginales: r.datosOriginales || r.datos,   // lo original se conserva siempre
             datos: nuevos,                                     // valores vigentes
             ajustes: [...(r.ajustes || []), ajuste],
-            historial: [...(r.historial || []), { fecha: ahora, accion: 'Corrección (' + resumenCambios + '). Motivo: ' + motivo }],
+            historial: [...(r.historial || []), { fecha: ahora, accion: 'Corrección por ' + nombreConRol(datos.actor) + ' (' + resumenCambios + '). Motivo: ' + motivo }],
             revision: (r.revision || 1) + 1,
           };
           // Mover el cupo si cambió el mes
@@ -317,8 +487,8 @@
           if (motivo.length < 5) return fallo('MOTIVO_OBLIGATORIO', 'Escribe el motivo de la baja (mínimo 5 caracteres).', { motivo: 'Escribe el motivo (mínimo 5 caracteres).' });
           const ahora = reloj.ahora();
           const registro = {
-            ...r, estado: 'baja', fechaBaja: ahora, motivoBaja: motivo,
-            historial: [...(r.historial || []), { fecha: ahora, accion: 'Dada de baja. Motivo: ' + motivo + '. Se liberó el cupo de ' + nombreMes(r.datos.mes) + '.' }],
+            ...r, estado: 'baja', fechaBaja: ahora, motivoBaja: motivo, bajaPor: datos.actor,
+            historial: [...(r.historial || []), { fecha: ahora, accion: 'Dada de baja por ' + nombreConRol(datos.actor) + '. Motivo: ' + motivo + '. Se liberó el cupo de ' + nombreMes(r.datos.mes) + '.' }],
             revision: (r.revision || 1) + 1,
           };
           const cupos = estado.cupos.map((c) => (c.mes === r.datos.mes ? { ...c, ocupados: Math.max(0, c.ocupados - 1) } : c));
@@ -326,23 +496,51 @@
           return { estado: { ...estado, registros, cupos }, resultado: { registroId: r.id, revision: registro.revision } };
         },
 
-        // SOLO PARA LA DEMO: sube todos los precios un porcentaje y crea una versión nueva del catálogo.
-        // (Se reemplazará por el editor de configuración.)
-        DEMO_CAMBIO_PRECIOS(estado, datos) {
-          const porcentaje = Number(datos.porcentaje);
-          if (!Number.isFinite(porcentaje) || porcentaje <= 0 || porcentaje > 100) {
-            return fallo('PORCENTAJE_INVALIDO', 'El porcentaje debe estar entre 1 y 100.');
-          }
-          // Redondeo a decenas de mil, como en una lista de precios real
-          const subir = (precio) => Math.round((precio * (1 + porcentaje / 100)) / 10000) * 10000;
-          const version = estado.catalogo.version + 1;
-          return {
-            estado: { ...estado, catalogo: {
-              version,
-              servicios: estado.catalogo.servicios.map((s) => ({ ...s, precioDesde: subir(s.precioDesde) })),
-            } },
-            resultado: { versionCatalogo: version },
+        // Proponer un cambio de configuración: queda PENDIENTE y no mueve nada
+        PROPONER_CAMBIO(estado, datos, reloj) {
+          const motivo = validarCambio(estado, datos.cambio);
+          if (motivo) return fallo('CAMBIO_INVALIDO', motivo);
+          const propuesta = {
+            id: reloj.nuevoId('prop'),
+            cambio: datos.cambio,
+            vistaPrevia: describirCambio(estado, datos.cambio),
+            estado: 'pendiente',
+            creadaPor: datos.actor,
+            fecha: reloj.ahora(),
+            basadaEnVersion: estado.catalogo.version,
           };
+          return { estado: { ...estado, propuestas: [...(estado.propuestas || []), propuesta] }, resultado: { propuestaId: propuesta.id } };
+        },
+
+        // Aprobar: nunca la propia; se vuelve a comprobar con el estado actual y se aplica
+        APROBAR_PROPUESTA(estado, datos, reloj) {
+          const lista = estado.propuestas || [];
+          const i = lista.findIndex((x) => x.id === datos.propuestaId);
+          if (i < 0) return fallo('PROPUESTA_INEXISTENTE', 'Esa propuesta no existe.');
+          const prop = lista[i];
+          if (prop.estado !== 'pendiente') return fallo('PROPUESTA_RESUELTA', 'Esa propuesta ya fue ' + (prop.estado === 'aprobada' ? 'aprobada' : 'rechazada') + '.');
+          if (prop.creadaPor === datos.actor) return fallo('AUTOAPROBACION', 'Quien crea una propuesta no puede aprobarla.');
+          const motivo = validarCambio(estado, prop.cambio);
+          if (motivo) return fallo('CAMBIO_YA_NO_VALIDO', 'No se puede aprobar: ' + motivo + ' La propuesta sigue pendiente; puedes rechazarla.');
+          const ahora = reloj.ahora();
+          const aplicado = aplicarCambio(estado, prop.cambio);
+          const propuestas = lista.slice();
+          propuestas[i] = { ...prop, estado: 'aprobada', resueltaPor: datos.actor, fechaResolucion: ahora, versionResultante: aplicado.catalogo.version };
+          return { estado: { ...aplicado, propuestas }, resultado: { propuestaId: prop.id, versionCatalogo: aplicado.catalogo.version } };
+        },
+
+        // Rechazar: no cambia la configuración; queda anotado con su motivo
+        RECHAZAR_PROPUESTA(estado, datos, reloj) {
+          const lista = estado.propuestas || [];
+          const i = lista.findIndex((x) => x.id === datos.propuestaId);
+          if (i < 0) return fallo('PROPUESTA_INEXISTENTE', 'Esa propuesta no existe.');
+          const prop = lista[i];
+          if (prop.estado !== 'pendiente') return fallo('PROPUESTA_RESUELTA', 'Esa propuesta ya fue resuelta.');
+          const motivo = String(datos.motivo || '').trim();
+          if (motivo.length < 5) return fallo('MOTIVO_OBLIGATORIO', 'Escribe el motivo del rechazo (mínimo 5 caracteres).');
+          const propuestas = lista.slice();
+          propuestas[i] = { ...prop, estado: 'rechazada', resueltaPor: datos.actor, fechaResolucion: reloj.ahora(), motivoRechazo: motivo };
+          return { estado: { ...estado, propuestas }, resultado: { propuestaId: prop.id } };
         },
 
         // Confirmar la consulta: todo o nada
@@ -404,6 +602,13 @@
           return rechazo('COMANDO_INVALIDO', 'La acción no es válida.');
         }
         const datos = comando.datos || {};
+        // Permisos: los comandos internos exigen una persona con ese permiso
+        if (COMANDOS_INTERNOS.includes(comando.tipo)) {
+          if (!buscarPersona(datos.actor)) return rechazo('SIN_IDENTIFICAR', 'Esta acción necesita indicar quién la realiza.');
+          if (!puede(datos.actor, comando.tipo)) {
+            return rechazo('SIN_PERMISO', 'Como ' + nombreConRol(datos.actor) + ' no tienes permiso para esta acción. No se hizo ningún cambio.');
+          }
+        }
         const h = huella(comando.tipo, datos);
         const anterior = estado.comandos[comando.id];
         if (anterior) {
@@ -537,6 +742,12 @@
       if (!d.consulta || !Array.isArray(d.consulta.ids) || d.consulta.ids.some((id) => !esTexto(id))) p.push('La consulta en curso no tiene el formato correcto.');
       if (!d.comandos || typeof d.comandos !== 'object' || Array.isArray(d.comandos)) p.push('El registro de acciones no tiene el formato correcto.');
       if (!d.formulario || typeof d.formulario !== 'object') p.push('El formulario guardado no tiene el formato correcto.');
+      if (d.propuestas !== undefined) {
+        if (!Array.isArray(d.propuestas)) p.push('Las propuestas no tienen el formato correcto.');
+        else d.propuestas.forEach((x, i) => {
+          if (!x || !esTexto(x.id) || !['pendiente', 'aprobada', 'rechazada'].includes(x.estado) || !x.cambio) p.push('Propuesta ' + (i + 1) + ': no es válida.');
+        });
+      }
       return p;
     }
 
@@ -563,6 +774,7 @@
           })),
         },
         comandos: {},
+        propuestas: [],
         formulario: v1.formulario,
       };
     }
@@ -587,7 +799,7 @@
       if (problemas.length > 0) return { ok: false, problemas };
       const datos = {
         version: 2, catalogo: d.catalogo, cupos: d.cupos, registros: d.registros,
-        consulta: { preciosVistos: {}, ...d.consulta }, comandos: d.comandos,
+        consulta: { preciosVistos: {}, ...d.consulta }, comandos: d.comandos, propuestas: d.propuestas || [],
         formulario: { ...FORMULARIO_VACIO, ...d.formulario },
       };
       const codigos = datos.registros.map((r) => r.codigo);
@@ -616,6 +828,7 @@
         registros: [],
         consulta: { ids: [], versionCatalogo: null, preciosVistos: {} },
         comandos: {},
+        propuestas: [],
       };
     }
     function cargarInicio() {
@@ -624,7 +837,7 @@
       const leido = almacen.leer();
       const desde = (d, aviso, puedeGuardar) => ({
         estado: { catalogo: d.catalogo, cupos: d.cupos, registros: d.registros,
-                  consulta: { preciosVistos: {}, ...d.consulta }, comandos: d.comandos },
+                  consulta: { preciosVistos: {}, ...d.consulta }, comandos: d.comandos, propuestas: d.propuestas || [] },
         formulario: { ...FORMULARIO_VACIO, ...d.formulario },
         aviso, puedeGuardar,
       });
@@ -1181,8 +1394,25 @@
 
     // Pie de página
     // Pantalla interna: bandeja de registros del estudio
+    // Selector «Estoy actuando como» (pantallas internas)
+    function SelectorPersona({ actor, alCambiar }) {
+      const persona = buscarPersona(actor);
+      return (
+        <div className="mt-6 border-2 border-tinta bg-white p-4">
+          <label className="block text-sm font-medium">Estoy actuando como
+            <select value={actor} onChange={(e) => alCambiar(e.target.value)}
+                    className="mt-1 w-full sm:w-auto min-h-[44px] px-3 bg-white border-2 border-tinta text-base outline-none focus:border-acento">
+              {PERSONAS.map((x) => <option key={x.id} value={x.id}>{x.nombre} · {ROLES[x.rol].nombre}</option>)}
+            </select>
+          </label>
+          <p className="mt-2 text-xs text-tinta/70">{ROLES[persona.rol].descripcion}</p>
+          <p className="mt-1 text-[11px] text-tinta/50">Roles de demostración, sin contraseña. En la versión real cada persona iniciaría sesión.</p>
+        </div>
+      );
+    }
+
     // Formulario de corrección o baja dentro del detalle (sin pantalla nueva)
-    function AccionesRegistro({ registro, cupos, alEnviar }) {
+    function AccionesRegistro({ registro, cupos, alEnviar, actor }) {
       const [modo, setModo] = React.useState(null); // null | 'corregir' | 'baja'
       const [revision, setRevision] = React.useState(null);
       const [form, setForm] = React.useState(null);
@@ -1204,14 +1434,17 @@
 
       function guardar() {
         const r = modo === 'corregir'
-          ? alEnviar('CORREGIR_REGISTRO', { registroId: registro.id, revision, cambios: form, motivo })
-          : alEnviar('DAR_DE_BAJA', { registroId: registro.id, revision, motivo });
+          ? alEnviar('CORREGIR_REGISTRO', { actor, registroId: registro.id, revision, cambios: form, motivo })
+          : alEnviar('DAR_DE_BAJA', { actor, registroId: registro.id, revision, motivo });
         if (!r.ok) { setError(r.error.mensaje); return; }
         setHecho(modo === 'corregir' ? 'Corrección guardada como ajuste. Lo original se conserva.' : 'Consulta dada de baja. Se liberó su cupo.');
         setModo(null);
       }
 
       if (registro.estado !== 'confirmada') return null;
+      if (!puede(actor, 'CORREGIR_REGISTRO') && !puede(actor, 'DAR_DE_BAJA')) {
+        return <p className="mt-5 text-xs text-tinta/60 border-l-4 border-tinta/30 pl-3">Como {nombreConRol(actor)} puedes ver esta consulta, pero no corregirla ni darla de baja.</p>;
+      }
       return (
         <div className="mt-5">
           {!modo && (
@@ -1282,7 +1515,7 @@
       );
     }
 
-    function PantallaBandeja({ registros, cupos, alEnviar, irA }) {
+    function PantallaBandeja({ registros, cupos, alEnviar, irA, actor, alCambiarActor }) {
       const [filtros, setFiltros] = React.useState({ busqueda: '', desde: '', hasta: '', estado: 'todas' });
       const [abierto, setAbierto] = React.useState(null);
       const cambiarFiltro = (campo, valor) => setFiltros((f) => ({ ...f, [campo]: valor }));
@@ -1299,6 +1532,7 @@
             <p className="font-titulo text-sm uppercase tracking-[0.25em] text-acento">Uso interno del estudio · demo</p>
             <h1 className="mt-2 font-titulo font-bold text-4xl sm:text-5xl tracking-tight leading-none">Bandeja de registros</h1>
             <p className="mt-3 text-sm text-tinta/70">Consultas confirmadas desde el catálogo. En la versión real, esta pantalla requeriría iniciar sesión.</p>
+            <SelectorPersona actor={actor} alCambiar={alCambiarActor} />
 
             {/* Filtros */}
             <div className="mt-8 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
@@ -1407,7 +1641,7 @@
                               <li key={i} className="text-xs break-words"><span className="text-tinta/60">{fechaHora(h.fecha)}</span> · {h.accion}</li>
                             ))}
                           </ol>
-                          <AccionesRegistro key={r.id} registro={r} cupos={cupos} alEnviar={alEnviar} />
+                          <AccionesRegistro key={r.id + '-' + actor} registro={r} cupos={cupos} alEnviar={alEnviar} actor={actor} />
                         </div>
                       )}
                     </li>
@@ -1415,6 +1649,307 @@
                 })}
               </ul>
             )}
+          </div>
+        </main>
+      );
+    }
+
+    /* =========================================================
+       EDITOR DE CONFIGURACIÓN (pantalla interna)
+       Ana propone, Bruno aprueba o rechaza, Carla solo mira.
+       ========================================================= */
+    const leerPesos = (t) => { const n = parseInt(String(t).replace(/\D/g, ''), 10); return Number.isNaN(n) ? NaN : n; };
+
+    // Formulario para proponer cambios en un servicio
+    function FormServicio({ servicio, alProponer, alCerrar }) {
+      const [f, setF] = React.useState({
+        nombre: servicio.nombre, precio: String(servicio.precioDesde), plazo: String(servicio.plazoDias), incluye: servicio.incluye.join('\n'),
+      });
+      const [error, setError] = React.useState('');
+      const campo = 'mt-1 w-full min-h-[44px] px-3 bg-white border-2 border-tinta text-base outline-none focus:border-acento';
+      // Solo los campos que cambiaron
+      const campos = {};
+      if (f.nombre.trim() !== servicio.nombre) campos.nombre = f.nombre;
+      if (leerPesos(f.precio) !== servicio.precioDesde) campos.precioDesde = leerPesos(f.precio);
+      if (parseInt(f.plazo, 10) !== servicio.plazoDias) campos.plazoDias = parseInt(f.plazo, 10);
+      const lineas = f.incluye.split('\n').map((x) => x.trim()).filter(Boolean);
+      if (JSON.stringify(lineas) !== JSON.stringify(servicio.incluye)) campos.incluye = lineas;
+      const cambio = { tipo: 'EDITAR_SERVICIO', servicioId: servicio.id, campos };
+      const hayCambios = Object.keys(campos).length > 0;
+
+      function enviar() {
+        const r = alProponer(cambio);
+        if (!r.ok) setError(r.error.mensaje); else alCerrar('Propuesta enviada. Queda pendiente hasta que un revisor la apruebe.');
+      }
+      return (
+        <div className="mt-3 border-2 border-tinta bg-white p-4 text-sm">
+          <p className="font-titulo font-bold">Proponer cambios en «{servicio.nombre}»</p>
+          <label className="block mt-3 font-medium">Nombre
+            <input value={f.nombre} maxLength={60} onChange={(e) => setF({ ...f, nombre: e.target.value })} className={campo} />
+          </label>
+          <div className="mt-3 grid grid-cols-2 gap-2">
+            <label className="font-medium">Precio desde (CLP)
+              <input value={f.precio} inputMode="numeric" onChange={(e) => setF({ ...f, precio: e.target.value })} className={campo} />
+            </label>
+            <label className="font-medium">Plazo (días hábiles)
+              <input value={f.plazo} inputMode="numeric" onChange={(e) => setF({ ...f, plazo: e.target.value.replace(/\D/g, '') })} className={campo} />
+            </label>
+          </div>
+          <label className="block mt-3 font-medium">Qué incluye (una línea por punto, máximo 6)
+            <textarea rows={4} value={f.incluye} onChange={(e) => setF({ ...f, incluye: e.target.value })} className={campo + ' py-2'} />
+          </label>
+          <p className="mt-3 text-xs uppercase tracking-widest text-tinta/60">Vista previa</p>
+          {hayCambios ? (
+            <ul className="mt-1 space-y-1">{describirCambio({ catalogo: { servicios: [servicio] }, cupos: [] }, cambio).map((x, i) => <li key={i}>{x}</li>)}</ul>
+          ) : <p className="text-tinta/60">Todavía no hay cambios.</p>}
+          {error && <p role="alert" className="mt-3 p-3 border-2 border-red-600 bg-red-50 text-red-800 font-medium">{error}</p>}
+          <div className="mt-4 flex flex-col sm:flex-row gap-2">
+            <button type="button" onClick={enviar} disabled={!hayCambios}
+                    className="min-h-[44px] px-4 bg-tinta text-papel font-bold hover:bg-acento hover:text-tinta disabled:opacity-40 disabled:cursor-not-allowed">Enviar propuesta</button>
+            <button type="button" onClick={() => alCerrar('')} className="min-h-[44px] px-4 border-2 border-tinta font-medium">Cancelar</button>
+          </div>
+        </div>
+      );
+    }
+
+    // Formulario para proponer un servicio nuevo
+    function FormAlta({ estado, alProponer, alCerrar }) {
+      const [f, setF] = React.useState({ nombre: '', area: AREAS[0].id, precio: '', plazo: '', incluye: '' });
+      const [error, setError] = React.useState('');
+      const campo = 'mt-1 w-full min-h-[44px] px-3 bg-white border-2 border-tinta text-base outline-none focus:border-acento';
+      const servicio = {
+        id: idParaServicioNuevo(estado, f.nombre), nombre: f.nombre, area: f.area,
+        precioDesde: leerPesos(f.precio), plazoDias: parseInt(f.plazo, 10),
+        incluye: f.incluye.split('\n').map((x) => x.trim()).filter(Boolean),
+      };
+      const cambio = { tipo: 'ALTA_SERVICIO', servicio };
+      const completo = f.nombre.trim() && f.precio && f.plazo && servicio.incluye.length;
+      function enviar() {
+        const r = alProponer(cambio);
+        if (!r.ok) setError(r.error.mensaje); else alCerrar('Propuesta de servicio nuevo enviada. Queda pendiente hasta que un revisor la apruebe.');
+      }
+      return (
+        <div className="mt-3 border-2 border-tinta bg-white p-4 text-sm">
+          <p className="font-titulo font-bold">Proponer un servicio nuevo</p>
+          <label className="block mt-3 font-medium">Nombre
+            <input value={f.nombre} maxLength={60} onChange={(e) => setF({ ...f, nombre: e.target.value })} placeholder="Ej.: Podcast de marca" className={campo} />
+          </label>
+          <label className="block mt-3 font-medium">Área
+            <select value={f.area} onChange={(e) => setF({ ...f, area: e.target.value })} className={campo}>
+              {AREAS.map((a) => <option key={a.id} value={a.id}>{a.nombre}</option>)}
+            </select>
+          </label>
+          <div className="mt-3 grid grid-cols-2 gap-2">
+            <label className="font-medium">Precio desde (CLP)
+              <input value={f.precio} inputMode="numeric" onChange={(e) => setF({ ...f, precio: e.target.value })} placeholder="Ej.: 400.000" className={campo} />
+            </label>
+            <label className="font-medium">Plazo (días hábiles)
+              <input value={f.plazo} inputMode="numeric" onChange={(e) => setF({ ...f, plazo: e.target.value.replace(/\D/g, '') })} placeholder="Ej.: 10" className={campo} />
+            </label>
+          </div>
+          <label className="block mt-3 font-medium">Qué incluye (una línea por punto, máximo 6)
+            <textarea rows={3} value={f.incluye} onChange={(e) => setF({ ...f, incluye: e.target.value })} className={campo + ' py-2'} />
+          </label>
+          <p className="mt-3 text-xs uppercase tracking-widest text-tinta/60">Vista previa</p>
+          {completo ? (
+            <ul className="mt-1 space-y-1">{describirCambio(estado, cambio).map((x, i) => <li key={i}>{x}</li>)}</ul>
+          ) : <p className="text-tinta/60">Completa nombre, precio, plazo y qué incluye.</p>}
+          {error && <p role="alert" className="mt-3 p-3 border-2 border-red-600 bg-red-50 text-red-800 font-medium">{error}</p>}
+          <div className="mt-4 flex flex-col sm:flex-row gap-2">
+            <button type="button" onClick={enviar} disabled={!completo}
+                    className="min-h-[44px] px-4 bg-tinta text-papel font-bold hover:bg-acento hover:text-tinta disabled:opacity-40 disabled:cursor-not-allowed">Enviar propuesta</button>
+            <button type="button" onClick={() => alCerrar('')} className="min-h-[44px] px-4 border-2 border-tinta font-medium">Cancelar</button>
+          </div>
+        </div>
+      );
+    }
+
+    // Una propuesta pendiente con sus botones (según quién eres)
+    function TarjetaPropuesta({ prop, actor, alEnviar }) {
+      const [rechazando, setRechazando] = React.useState(false);
+      const [motivo, setMotivo] = React.useState('');
+      const [error, setError] = React.useState('');
+      const esMia = prop.creadaPor === actor;
+      const puedeResolver = puede(actor, 'APROBAR_PROPUESTA');
+      function aprobar() { const r = alEnviar('APROBAR_PROPUESTA', { actor, propuestaId: prop.id }); if (!r.ok) setError(r.error.mensaje); }
+      function rechazar() { const r = alEnviar('RECHAZAR_PROPUESTA', { actor, propuestaId: prop.id, motivo }); if (!r.ok) setError(r.error.mensaje); }
+      return (
+        <li className="border-2 border-tinta bg-white p-4 text-sm">
+          <ul className="space-y-1 font-medium">{prop.vistaPrevia.map((x, i) => <li key={i}>{x}</li>)}</ul>
+          <p className="mt-2 text-xs text-tinta/60">Propuesta por {nombreConRol(prop.creadaPor)} · {fechaHora(prop.fecha)} · sobre la versión {prop.basadaEnVersion} del catálogo</p>
+          {esMia && <p className="mt-2 text-xs border-l-4 border-acento pl-2">Es tu propuesta: otra persona debe aprobarla.</p>}
+          {!esMia && !puedeResolver && <p className="mt-2 text-xs text-tinta/60">Solo un revisor puede aprobarla o rechazarla.</p>}
+          {!esMia && puedeResolver && !rechazando && (
+            <div className="mt-3 flex flex-col sm:flex-row gap-2">
+              <button type="button" onClick={aprobar} className="min-h-[44px] px-4 bg-tinta text-papel font-bold hover:bg-acento hover:text-tinta">Aprobar</button>
+              <button type="button" onClick={() => setRechazando(true)} className="min-h-[44px] px-4 border-2 border-tinta font-medium">Rechazar…</button>
+            </div>
+          )}
+          {rechazando && (
+            <div className="mt-3">
+              <label className="block font-medium">Motivo del rechazo *
+                <input value={motivo} onChange={(e) => setMotivo(e.target.value)} placeholder="Ej.: el precio no está aprobado por dirección"
+                       className="mt-1 w-full min-h-[44px] px-3 bg-white border-2 border-tinta text-base outline-none focus:border-acento" />
+              </label>
+              <div className="mt-2 flex flex-col sm:flex-row gap-2">
+                <button type="button" onClick={rechazar} className="min-h-[44px] px-4 bg-tinta text-papel font-bold">Confirmar rechazo</button>
+                <button type="button" onClick={() => { setRechazando(false); setError(''); }} className="min-h-[44px] px-4 border-2 border-tinta font-medium">Cancelar</button>
+              </div>
+            </div>
+          )}
+          {error && <p role="alert" className="mt-3 p-3 border-2 border-red-600 bg-red-50 text-red-800 font-medium">{error}</p>}
+        </li>
+      );
+    }
+
+    // Fila de un mes con su capacidad
+    function FilaCupo({ cupo, actor, alProponer, pendiente }) {
+      const [valor, setValor] = React.useState(String(cupo.capacidad));
+      const [msg, setMsg] = React.useState('');
+      const n = parseInt(valor, 10);
+      const aviso = Number.isNaN(n) ? '' : n < cupo.ocupados ? 'No puede ser menor que ' + cupo.ocupados + ' (consultas ya confirmadas).' : '';
+      function enviar() {
+        const r = alProponer({ tipo: 'CAMBIAR_CAPACIDAD', mes: cupo.mes, capacidad: n });
+        setMsg(r.ok ? 'Propuesta enviada.' : r.error.mensaje);
+      }
+      return (
+        <li className="border-b border-tinta py-3 text-sm">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <span className="font-titulo font-bold">{nombreMes(cupo.mes)}</span>
+            <span>Capacidad {cupo.capacidad} · confirmadas {cupo.ocupados} · libres {cuposLibres(cupo)}</span>
+          </div>
+          {pendiente && <p className="mt-1 text-xs text-acento font-semibold">Hay una propuesta pendiente para este mes.</p>}
+          {puede(actor, 'PROPONER_CAMBIO') && (
+            <div className="mt-2 flex flex-wrap items-end gap-2">
+              <label className="text-xs font-medium">Nueva capacidad
+                <input value={valor} inputMode="numeric" onChange={(e) => { setValor(e.target.value.replace(/\D/g, '')); setMsg(''); }}
+                       className="mt-1 block w-24 min-h-[44px] px-3 bg-white border-2 border-tinta text-base outline-none focus:border-acento" />
+              </label>
+              <button type="button" onClick={enviar} disabled={Number.isNaN(n) || n === cupo.capacidad}
+                      className="min-h-[44px] px-4 border-2 border-tinta font-medium hover:bg-tinta hover:text-papel disabled:opacity-40 disabled:cursor-not-allowed">Proponer</button>
+            </div>
+          )}
+          {aviso && <p className="mt-1 text-xs text-red-700 font-medium">{aviso}</p>}
+          {msg && <p role="status" className="mt-1 text-xs font-medium">{msg}</p>}
+        </li>
+      );
+    }
+
+    function PantallaEditor({ estado, actor, alCambiarActor, alEnviar }) {
+      const [editando, setEditando] = React.useState(null);
+      const [mensajes, setMensajes] = React.useState({});
+      const [creando, setCreando] = React.useState(false);
+      const propuestas = estado.propuestas || [];
+      const pendientes = propuestas.filter((x) => x.estado === 'pendiente');
+      const resueltas = propuestas.filter((x) => x.estado !== 'pendiente').slice().reverse();
+      const puedeProponer = puede(actor, 'PROPONER_CAMBIO');
+      const proponer = (cambio) => alEnviar('PROPONER_CAMBIO', { actor, cambio });
+      const hayPendiente = (pred) => pendientes.some((x) => pred(x.cambio));
+      const decir = (id, texto) => setMensajes((m) => ({ ...m, [id]: texto }));
+
+      return (
+        <main className="px-4 sm:px-8 pt-28 pb-16 min-h-[70vh]">
+          <div className="max-w-5xl mx-auto">
+            <p className="font-titulo text-sm uppercase tracking-[0.25em] text-acento">Uso interno del estudio · demo</p>
+            <h1 className="mt-2 font-titulo font-bold text-4xl sm:text-5xl tracking-tight leading-none">Editor de configuración</h1>
+            <p className="mt-3 text-sm text-tinta/70">
+              Los cambios se proponen y no se aplican hasta que otra persona los aprueba. Catálogo vigente: versión {estado.catalogo.version}.
+            </p>
+            <SelectorPersona actor={actor} alCambiar={alCambiarActor} />
+
+            {/* Propuestas pendientes */}
+            <section className="mt-10">
+              <h2 className="font-titulo font-bold text-2xl">Propuestas pendientes ({pendientes.length})</h2>
+              {pendientes.length === 0 ? <p className="mt-2 text-sm text-tinta/60">No hay propuestas pendientes.</p> : (
+                <ul className="mt-3 space-y-3">{pendientes.map((x) => <TarjetaPropuesta key={x.id + '-' + actor} prop={x} actor={actor} alEnviar={alEnviar} />)}</ul>
+              )}
+            </section>
+
+            {/* Servicios */}
+            <section className="mt-12">
+              <h2 className="font-titulo font-bold text-2xl">Servicios</h2>
+              {!puedeProponer && <p className="mt-2 text-xs text-tinta/60 border-l-4 border-tinta/30 pl-3">Como {nombreConRol(actor)} puedes ver la configuración, pero no proponer cambios.</p>}
+              {puedeProponer && !creando && (
+                <button type="button" onClick={() => { setCreando(true); decir('alta', ''); }}
+                        className="mt-3 min-h-[44px] px-4 bg-tinta text-papel font-bold hover:bg-acento hover:text-tinta">+ Proponer servicio nuevo</button>
+              )}
+              {creando && <FormAlta estado={estado} alProponer={proponer} alCerrar={(texto) => { setCreando(false); decir('alta', texto); }} />}
+              {mensajes.alta && <p role="status" className="mt-2 text-xs font-medium">{mensajes.alta}</p>}
+              {AREAS.map((a) => (
+                <div key={a.id} className="mt-6">
+                  <h3 className="text-xs uppercase tracking-widest text-tinta/60">{a.nombre}</h3>
+                  <ul className="mt-2 border-t border-tinta">
+                    {estado.catalogo.servicios.filter((s) => s.area === a.id).map((s) => {
+                      const usos = usosDeServicio(estado, s.id);
+                      const pend = hayPendiente((c) => c.servicioId === s.id);
+                      return (
+                        <li key={s.id} className="border-b border-tinta py-3 text-sm">
+                          <div className="flex flex-wrap items-baseline justify-between gap-2">
+                            <span className={'font-titulo font-bold ' + (s.activo === false ? 'line-through text-tinta/40' : '')}>{s.nombre}</span>
+                            <span>{formatoCLP(s.precioDesde)} · {s.plazoDias} días</span>
+                          </div>
+                          <p className="text-xs text-tinta/60">
+                            <span className="font-mono">{s.id}</span> · {s.activo === false ? 'Desactivado' : 'Activo'} · en {usos} {usos === 1 ? 'consulta' : 'consultas'}
+                          </p>
+                          {pend && <p className="mt-1 text-xs text-acento font-semibold">Hay una propuesta pendiente para este servicio.</p>}
+                          {puedeProponer && editando !== s.id && (
+                            <div className="mt-2 flex flex-wrap gap-2">
+                              <button type="button" onClick={() => { setEditando(s.id); decir(s.id, ''); }}
+                                      className="min-h-[44px] px-3 border-2 border-tinta font-medium hover:bg-tinta hover:text-papel">Proponer cambios</button>
+                              <button type="button"
+                                      onClick={() => { const r = proponer({ tipo: s.activo === false ? 'REACTIVAR_SERVICIO' : 'DESACTIVAR_SERVICIO', servicioId: s.id });
+                                                       decir(s.id, r.ok ? 'Propuesta enviada. Queda pendiente hasta que un revisor la apruebe.' : r.error.mensaje); }}
+                                      className="min-h-[44px] px-3 border-2 border-tinta font-medium hover:bg-tinta hover:text-papel">
+                                {s.activo === false ? 'Proponer reactivar' : 'Proponer desactivar'}
+                              </button>
+                              <button type="button"
+                                      onClick={() => { const r = proponer({ tipo: 'BORRAR_SERVICIO', servicioId: s.id });
+                                                       decir(s.id, r.ok ? 'Propuesta de borrado enviada. Queda pendiente hasta que un revisor la apruebe.' : r.error.mensaje); }}
+                                      className="min-h-[44px] px-3 border-2 border-tinta font-medium hover:bg-tinta hover:text-papel">
+                                Proponer borrar
+                              </button>
+                            </div>
+                          )}
+                          {puedeProponer && usos > 0 && editando !== s.id && (
+                            <p className="mt-1 text-xs text-tinta/60">No se puede borrar porque ya aparece en consultas; se puede desactivar.</p>
+                          )}
+                          {editando === s.id && <FormServicio servicio={s} alProponer={proponer} alCerrar={(texto) => { setEditando(null); decir(s.id, texto); }} />}
+                          {mensajes[s.id] && <p role="status" className="mt-2 text-xs font-medium">{mensajes[s.id]}</p>}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+              ))}
+            </section>
+
+            {/* Cupos */}
+            <section className="mt-12">
+              <h2 className="font-titulo font-bold text-2xl">Cupos por mes</h2>
+              <ul className="mt-3 border-t border-tinta">
+                {estado.cupos.map((c) => <FilaCupo key={c.mes + '-' + c.capacidad + '-' + actor} cupo={c} actor={actor} alProponer={proponer}
+                                                   pendiente={hayPendiente((x) => x.mes === c.mes)} />)}
+              </ul>
+            </section>
+
+            {/* Historial de propuestas */}
+            <section className="mt-12">
+              <h2 className="font-titulo font-bold text-2xl">Propuestas resueltas</h2>
+              {resueltas.length === 0 ? <p className="mt-2 text-sm text-tinta/60">Todavía no hay propuestas resueltas.</p> : (
+                <ul className="mt-3 space-y-2 text-sm">
+                  {resueltas.map((x) => (
+                    <li key={x.id} className="border border-tinta/40 p-3">
+                      <p className="font-medium">{x.vistaPrevia.join(' · ')}</p>
+                      <p className="mt-1 text-xs text-tinta/60">
+                        {x.estado === 'aprobada' ? 'Aprobada' : 'Rechazada'} por {nombreConRol(x.resueltaPor)} · {fechaHora(x.fechaResolucion)}
+                        {x.estado === 'aprobada' && x.versionResultante ? ' · catálogo versión ' + x.versionResultante : ''}
+                        {x.motivoRechazo ? ' · Motivo: ' + x.motivoRechazo : ''} · propuesta por {nombreConRol(x.creadaPor)}
+                      </p>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
           </div>
         </main>
       );
@@ -1520,12 +2055,8 @@
       );
     }
 
-    function Pie({ versionCatalogo, alSimularCambio, alSimularFallo, totalConsultas, alExportar, alAplicarCopia, alRestablecer, alAbrirBandeja }) {
+    function Pie({ versionCatalogo, alSimularFallo, totalConsultas, alExportar, alAplicarCopia, alRestablecer, alAbrirBandeja, alAbrirEditor }) {
       const [mensaje, setMensaje] = React.useState('');
-      function simular() {
-        const r = alSimularCambio();
-        setMensaje(r.ok ? 'Precios subidos un 10 %. El catálogo pasó a la versión ' + r.resultado.versionCatalogo + '.' : r.error.mensaje);
-      }
       return (
         <footer className="bg-tinta text-papel px-4 sm:px-8 py-12">
           <div className="max-w-7xl mx-auto">
@@ -1538,10 +2069,16 @@
               Demostración con datos ficticios. Precios y plazos orientativos, no confirmados.
             </p>
 
-            <button type="button" onClick={alAbrirBandeja}
-                    className="mt-6 min-h-[44px] text-sm font-medium underline underline-offset-4 text-papel/80 hover:text-acento">
-              Bandeja del estudio (demo) →
-            </button>
+            <div className="mt-6 flex flex-col sm:flex-row sm:gap-8">
+              <button type="button" onClick={alAbrirBandeja}
+                      className="min-h-[44px] text-left text-sm font-medium underline underline-offset-4 text-papel/80 hover:text-acento">
+                Bandeja del estudio (demo) →
+              </button>
+              <button type="button" onClick={alAbrirEditor}
+                      className="min-h-[44px] text-left text-sm font-medium underline underline-offset-4 text-papel/80 hover:text-acento">
+                Editor de configuración (demo) →
+              </button>
+            </div>
 
             <ZonaDatos totalConsultas={totalConsultas} alExportar={alExportar}
                        alAplicarCopia={alAplicarCopia} alRestablecer={alRestablecer} />
@@ -1550,12 +2087,7 @@
             <details className="mt-6 border border-papel/30 text-sm">
               <summary className="cursor-pointer min-h-[44px] px-4 flex items-center font-medium text-papel/80">Herramientas de la demo</summary>
               <div className="px-4 pb-4">
-                <p className="text-xs text-papel/60">Versión actual del catálogo: {versionCatalogo}</p>
-                <button type="button" onClick={simular}
-                        className="mt-3 min-h-[44px] px-4 border border-papel/60 hover:bg-papel hover:text-tinta transition-colors">
-                  Simular cambio de precios (+10 %)
-                </button>
-                <p className="mt-2 text-xs text-papel/60">Sube todos los precios del catálogo y crea una versión nueva. Las consultas ya confirmadas conservan sus precios.</p>
+                <p className="text-xs text-papel/60">Versión actual del catálogo: {versionCatalogo}. Para cambiar precios, usa el editor de configuración.</p>
                 <button type="button" onClick={() => { alSimularFallo(); setMensaje('Listo: la próxima acción que guarde datos (sumar, quitar, confirmar…) fallará a propósito, una sola vez.'); }}
                         className="mt-4 min-h-[44px] px-4 border border-papel/60 hover:bg-papel hover:text-tinta transition-colors">
                   Simular fallo en el próximo guardado
@@ -1642,10 +2174,6 @@
         const r = enviarAlMotor('REVISAR_CONSULTA', {});
         setErrorConfirmacion(r.ok ? null : r.error.mensaje);
       }
-      function simularCambioPrecios() {
-        olvidarIdConfirmar();
-        return enviarAlMotor('DEMO_CAMBIO_PRECIOS', { porcentaje: 10 });
-      }
       function simularFalloGuardado() { almacen.simularFallo = true; }
 
       // Reemplazar TODO por otros datos (restauración o restablecer). Todo o nada.
@@ -1709,7 +2237,7 @@
           try { d = JSON.parse(e.newValue); } catch (err) { return; }
           if (validarDatosGuardados(d).length > 0) return;
           const nuevo = { catalogo: d.catalogo, cupos: d.cupos, registros: d.registros,
-                          consulta: { preciosVistos: {}, ...d.consulta }, comandos: d.comandos };
+                          consulta: { preciosVistos: {}, ...d.consulta }, comandos: d.comandos, propuestas: d.propuestas || [] };
           estadoRef.current = nuevo;
           setEstado(nuevo);
         }
@@ -1741,6 +2269,9 @@
         }
         irA('confirmada');
       }
+
+      // Persona de demostración con la que se usan las pantallas internas
+      const [actor, setActor] = React.useState('bruno');
 
       // Qué pantalla se ve: 'catalogo', 'consulta' o 'confirmada'
       const [vista, setVista] = React.useState('catalogo');
@@ -1776,16 +2307,19 @@
                                 consulta={estado.consulta} versionCatalogo={estado.catalogo.version} alRevisar={revisarConsulta}
                                 formulario={{ datos, cambiar, tocados, marcarTocado, cupos: estado.cupos,
                                               alConfirmar: confirmarConsulta, errorConfirmacion }} />
+            ) : vista === 'editor' ? (
+              <PantallaEditor estado={estado} actor={actor} alCambiarActor={setActor} alEnviar={enviarAlMotor} />
             ) : vista === 'bandeja' ? (
-              <PantallaBandeja registros={estado.registros} cupos={estado.cupos} alEnviar={enviarAlMotor} irA={irA} />
+              <PantallaBandeja registros={estado.registros} cupos={estado.cupos} alEnviar={enviarAlMotor} irA={irA}
+                               actor={actor} alCambiarActor={setActor} />
             ) : (
               <PantallaConfirmada registro={ultimaConfirmada} irA={irA} />
             )
           )}
-          <Pie versionCatalogo={estado.catalogo.version} alSimularCambio={simularCambioPrecios} alSimularFallo={simularFalloGuardado}
+          <Pie versionCatalogo={estado.catalogo.version} alSimularFallo={simularFalloGuardado}
                totalConsultas={estado.registros.length} alExportar={exportarCopia}
                alAplicarCopia={aplicarCopia} alRestablecer={restablecerEjemplo}
-               alAbrirBandeja={() => irA('bandeja')} />
+               alAbrirBandeja={() => irA('bandeja')} alAbrirEditor={() => irA('editor')} />
         </>
       );
     }
