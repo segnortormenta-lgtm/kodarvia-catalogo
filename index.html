@@ -488,6 +488,45 @@
       };
     }
 
+    /* ---------------------------------------------------------
+       COPIA JSON: comprobar un archivo antes de restaurarlo
+       Devuelve { ok: true, datos, resumen } o { ok: false, problemas: [...] }.
+       No toca nada: solo lee y comprueba.
+       --------------------------------------------------------- */
+    function comprobarCopia(texto) {
+      let d;
+      try { d = JSON.parse(texto); } catch (e) { return { ok: false, problemas: ['El archivo no es un JSON válido.'] }; }
+      if (!d || typeof d !== 'object' || Array.isArray(d)) return { ok: false, problemas: ['El archivo no contiene datos de esta aplicación.'] };
+      let migrado = false;
+      if (d.version === 1) {
+        try { d = migrarV1aV2(d); migrado = true; }
+        catch (e) { return { ok: false, problemas: ['El archivo dice ser de la versión 1, pero no tiene su estructura.'] }; }
+      } else if (d.version !== 2) {
+        return { ok: false, problemas: ['Versión no reconocida (' + (d.version === undefined ? 'sin versión' : d.version) + '). Se aceptan copias de la versión 1 y 2.'] };
+      }
+      const problemas = validarDatosGuardados(d);
+      if (problemas.length > 0) return { ok: false, problemas };
+      const datos = {
+        version: 2, catalogo: d.catalogo, cupos: d.cupos, registros: d.registros,
+        consulta: { preciosVistos: {}, ...d.consulta }, comandos: d.comandos,
+        formulario: { ...FORMULARIO_VACIO, ...d.formulario },
+      };
+      const codigos = datos.registros.map((r) => r.codigo);
+      return {
+        ok: true, datos,
+        resumen: {
+          migrado,
+          servicios: datos.catalogo.servicios.length,
+          versionCatalogo: datos.catalogo.version,
+          consultas: datos.registros.length,
+          codigos: codigos.length ? codigos[0] + (codigos.length > 1 ? ' a ' + codigos[codigos.length - 1] : '') : null,
+          enCurso: datos.consulta.ids.length,
+          meses: datos.cupos.map((c) => nombreMes(c.mes) + ': ' + estadoCupo(c).toLowerCase()),
+          exportadoEn: d.exportadoEn || null,
+        },
+      };
+    }
+
     // Estado inicial: lo guardado o, si no hay nada, los datos de ejemplo
     const FORMULARIO_VACIO = { nombre: '', sector: '', mes: '', comentario: '' };
     // Estado de ejemplo: lo que maneja el motor
@@ -1025,7 +1064,107 @@
     }
 
     // Pie de página
-    function Pie({ versionCatalogo, alSimularCambio, alSimularFallo }) {
+    // Zona «Tus datos» del pie: exportar, restaurar y restablecer (sin pantallas nuevas)
+    function ZonaDatos({ totalConsultas, alExportar, alAplicarCopia, alRestablecer }) {
+      // paso: null | 'revisando' (copia comprobada, esperando confirmación) | 'rechazada' | 'restablecer'
+      const [paso, setPaso] = React.useState(null);
+      const [copia, setCopia] = React.useState(null);
+      const [problemas, setProblemas] = React.useState([]);
+      const [mensaje, setMensaje] = React.useState('');
+      const entrada = React.useRef(null);
+      const boton = 'min-h-[44px] px-4 border border-papel/60 hover:bg-papel hover:text-tinta transition-colors text-left';
+
+      async function elegirArchivo(e) {
+        const archivo = e.target.files && e.target.files[0];
+        e.target.value = ''; // permite volver a elegir el mismo archivo
+        if (!archivo) return;
+        setMensaje('');
+        if (archivo.size > 2 * 1024 * 1024) { setProblemas(['El archivo es demasiado grande (máximo 2 MB).']); setPaso('rechazada'); return; }
+        let texto;
+        try { texto = await archivo.text(); } catch (err) { setProblemas(['No se pudo leer el archivo.']); setPaso('rechazada'); return; }
+        const r = comprobarCopia(texto);
+        if (!r.ok) { setProblemas(r.problemas); setCopia(null); setPaso('rechazada'); return; }
+        setCopia(r); setPaso('revisando');
+      }
+      function confirmarRestauracion() {
+        const ok = alAplicarCopia(copia.datos);
+        setPaso(null); setCopia(null);
+        setMensaje(ok ? 'Copia restaurada correctamente.' : 'No pudimos guardar la copia en tu navegador. Tus datos anteriores no cambiaron.');
+      }
+      function confirmarRestablecer() {
+        const ok = alRestablecer();
+        setPaso(null);
+        setMensaje(ok ? 'Listo: se restablecieron los datos de ejemplo.' : 'No pudimos guardar en tu navegador. Tus datos no cambiaron.');
+      }
+
+      return (
+        <section className="mt-6 border border-papel/30 p-4 text-sm" aria-labelledby="titulo-tus-datos">
+          <h2 id="titulo-tus-datos" className="font-medium text-papel/80">Tus datos</h2>
+          <p className="mt-1 text-xs text-papel/60">Se guardan solo en este navegador. Puedes descargar una copia o recuperarla.</p>
+          <div className="mt-3 grid gap-2 sm:grid-cols-3">
+            <button type="button" className={boton} onClick={() => { alExportar(); setMensaje('Copia descargada. Búscala en tu carpeta de descargas.'); }}>
+              Exportar copia (JSON)
+            </button>
+            <button type="button" className={boton} onClick={() => { setMensaje(''); entrada.current && entrada.current.click(); }}>
+              Restaurar copia…
+            </button>
+            <button type="button" className={boton} onClick={() => { setMensaje(''); setPaso('restablecer'); }}>
+              Restablecer datos de ejemplo
+            </button>
+          </div>
+          <input ref={entrada} type="file" accept=".json,application/json" className="hidden" onChange={elegirArchivo} aria-label="Elegir archivo de copia" />
+
+          {paso === 'rechazada' && (
+            <div role="alert" className="mt-4 border-2 border-red-400 bg-red-950/40 p-4">
+              <p className="font-medium">No se restauró la copia: el archivo tiene problemas. Tus datos actuales no cambiaron.</p>
+              <ul className="mt-2 list-disc pl-5 text-xs space-y-1">
+                {problemas.slice(0, 8).map((x, i) => <li key={i}>{x}</li>)}
+                {problemas.length > 8 && <li>…y {problemas.length - 8} problemas más.</li>}
+              </ul>
+              <button type="button" className={boton + ' mt-3'} onClick={() => setPaso(null)}>Entendido</button>
+            </div>
+          )}
+
+          {paso === 'revisando' && copia && (
+            <div role="status" className="mt-4 border-2 border-acento p-4">
+              <p className="font-medium">La copia es válida. Revisa lo que contiene antes de restaurarla:</p>
+              <ul className="mt-2 list-disc pl-5 text-xs space-y-1">
+                <li>{copia.resumen.servicios} servicios (versión {copia.resumen.versionCatalogo} del catálogo)</li>
+                <li>{copia.resumen.consultas} consultas confirmadas{copia.resumen.codigos ? ' (' + copia.resumen.codigos + ')' : ''}</li>
+                <li>Consulta en curso: {copia.resumen.enCurso} {copia.resumen.enCurso === 1 ? 'servicio' : 'servicios'}</li>
+                <li>Cupos: {copia.resumen.meses.join(' · ')}</li>
+                {copia.resumen.migrado && <li>Es del formato anterior (versión 1): se convertirá al formato actual.</li>}
+              </ul>
+              <p className="mt-3 text-xs text-yellow-300">Restaurar reemplaza todos tus datos actuales ({totalConsultas} consultas confirmadas) por los de la copia.</p>
+              <div className="mt-3 flex flex-col sm:flex-row gap-2">
+                <button type="button" onClick={confirmarRestauracion}
+                        className="min-h-[44px] px-4 bg-acento text-tinta font-bold hover:bg-papel transition-colors">Confirmar restauración</button>
+                <button type="button" className={boton} onClick={() => { setPaso(null); setCopia(null); setMensaje('Restauración cancelada. No cambió nada.'); }}>Cancelar</button>
+              </div>
+            </div>
+          )}
+
+          {paso === 'restablecer' && (
+            <div role="alert" className="mt-4 border-2 border-yellow-300 p-4">
+              <p className="font-medium">¿Restablecer los datos de ejemplo?</p>
+              <p className="mt-1 text-xs text-papel/80">
+                Se borrarán tus {totalConsultas} consultas confirmadas y la consulta en curso, y volverán los precios y cupos de ejemplo.
+                Si quieres conservarlas, exporta antes una copia.
+              </p>
+              <div className="mt-3 flex flex-col sm:flex-row gap-2">
+                <button type="button" onClick={confirmarRestablecer}
+                        className="min-h-[44px] px-4 bg-yellow-300 text-tinta font-bold hover:bg-papel transition-colors">Sí, restablecer</button>
+                <button type="button" className={boton} onClick={() => { setPaso(null); setMensaje('No se restableció nada.'); }}>Cancelar</button>
+              </div>
+            </div>
+          )}
+
+          {mensaje && <p role="status" className="mt-3 text-xs text-acento">{mensaje}</p>}
+        </section>
+      );
+    }
+
+    function Pie({ versionCatalogo, alSimularCambio, alSimularFallo, totalConsultas, alExportar, alAplicarCopia, alRestablecer }) {
       const [mensaje, setMensaje] = React.useState('');
       function simular() {
         const r = alSimularCambio();
@@ -1042,6 +1181,9 @@
             <p className="mt-10 pt-6 border-t border-papel/20 text-xs text-papel/50">
               Demostración con datos ficticios. Precios y plazos orientativos, no confirmados.
             </p>
+
+            <ZonaDatos totalConsultas={totalConsultas} alExportar={alExportar}
+                       alAplicarCopia={alAplicarCopia} alRestablecer={alRestablecer} />
 
             {/* Herramientas de la demo (para revisar el proyecto) */}
             <details className="mt-6 border border-papel/30 text-sm">
@@ -1076,6 +1218,8 @@
       // estadoRef guarda siempre la última versión, para que dos clics seguidos
       // vean el resultado del primero.
       const estadoRef = React.useRef(inicio.estado);
+      // ¿Se puede guardar? (no, si el navegador lo bloquea o lo guardado está dañado)
+      const puedeGuardarRef = React.useRef(inicio.puedeGuardar);
       const [estado, setEstado] = React.useState(inicio.estado);
 
       // Todas las acciones pasan por el motor.
@@ -1086,7 +1230,7 @@
         const sinCambios = (codigo, mensaje) => ({ ok: false, estado: anterior, error: { codigo, mensaje, campos: {} } });
 
         // Sin guardado posible: se puede armar la consulta, pero no confirmarla
-        if (!inicio.puedeGuardar && tipo === 'CONFIRMAR_CONSULTA') {
+        if (!puedeGuardarRef.current && tipo === 'CONFIRMAR_CONSULTA') {
           return sinCambios('SIN_GUARDADO', 'No podemos confirmar tu consulta porque este navegador no permite guardar datos (o los datos guardados están dañados). Tu consulta sigue aquí; prueba en otra ventana que no sea privada.');
         }
 
@@ -1094,7 +1238,7 @@
         const respuesta = Motor.ejecutar(anterior, comando);
         if (!respuesta.ok || respuesta.estado === anterior) return respuesta; // rechazado o sin cambios
 
-        if (inicio.puedeGuardar) {
+        if (puedeGuardarRef.current) {
           const formularioAGuardar = tipo === 'CONFIRMAR_CONSULTA' ? FORMULARIO_VACIO : datosRef.current;
           const guardado = almacen.guardar({ ...respuesta.estado, formulario: formularioAGuardar }, { esAccion: true });
           if (!guardado) {
@@ -1141,12 +1285,54 @@
       }
       function simularFalloGuardado() { almacen.simularFallo = true; }
 
+      // Reemplazar TODO por otros datos (restauración o restablecer). Todo o nada.
+      function reemplazarTodo(nuevoEstado, nuevoFormulario) {
+        const guardado = almacen.guardar({ ...nuevoEstado, formulario: nuevoFormulario }, { esAccion: true });
+        if (!guardado) return false; // no se cambia nada
+        puedeGuardarRef.current = true;
+        estadoRef.current = nuevoEstado;
+        setEstado(nuevoEstado);
+        setDatos(nuevoFormulario);
+        setTocados({});
+        setErrorConfirmacion(null);
+        olvidarIdConfirmar();
+        setUltimaConfirmada(null);
+        setAviso(null);
+        setVista('catalogo'); // sin mover la página: así se ve el mensaje del pie
+        return true;
+      }
+
+      // Exportar: descarga un archivo JSON con todos los datos
+      function exportarCopia() {
+        const copia = { app: CLAVE_GUARDADO, exportadoEn: new Date().toISOString(),
+                        ...estadoRef.current, formulario: datosRef.current, version: VERSION_DATOS };
+        const blob = new Blob([JSON.stringify(copia, null, 2)], { type: 'application/json' });
+        const enlace = document.createElement('a');
+        enlace.href = URL.createObjectURL(blob);
+        enlace.download = 'serena-copia-' + new Date().toISOString().slice(0, 10) + '.json';
+        document.body.appendChild(enlace);
+        enlace.click();
+        enlace.remove();
+        setTimeout(() => URL.revokeObjectURL(enlace.href), 1000);
+      }
+
+      // Restaurar: aplica una copia YA comprobada
+      function aplicarCopia(datosCopia) {
+        const { version, formulario, ...nuevoEstado } = datosCopia;
+        return reemplazarTodo(nuevoEstado, formulario);
+      }
+
+      // Restablecer: vuelve a los datos de ejemplo
+      function restablecerEjemplo() {
+        return reemplazarTodo(estadoDeEjemplo(), { ...FORMULARIO_VACIO });
+      }
+
       // Lo que se escribe en el formulario (borrador) se guarda al momento.
       // Las acciones (sumar, confirmar…) se guardan en enviarAlMotor.
       const primeraVez = React.useRef(true);
       React.useEffect(() => {
         if (primeraVez.current) { primeraVez.current = false; return; }
-        if (!inicio.puedeGuardar) return; // bloqueado o dañado: no se toca lo guardado
+        if (!puedeGuardarRef.current) return; // bloqueado o dañado: no se toca lo guardado
         const ok = almacen.guardar({ ...estadoRef.current, formulario: datos });
         setAviso((a) => (ok ? (a === 'fallo' ? null : a) : 'fallo'));
       }, [datos]);
@@ -1214,7 +1400,9 @@
               <PantallaConfirmada registro={ultimaConfirmada} irA={irA} />
             )
           )}
-          <Pie versionCatalogo={estado.catalogo.version} alSimularCambio={simularCambioPrecios} alSimularFallo={simularFalloGuardado} />
+          <Pie versionCatalogo={estado.catalogo.version} alSimularCambio={simularCambioPrecios} alSimularFallo={simularFalloGuardado}
+               totalConsultas={estado.registros.length} alExportar={exportarCopia}
+               alAplicarCopia={aplicarCopia} alRestablecer={restablecerEjemplo} />
         </>
       );
     }
