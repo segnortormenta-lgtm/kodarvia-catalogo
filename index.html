@@ -48,8 +48,8 @@
        Precios en pesos chilenos (CLP), sin decimales.
        Plazo en días hábiles.
        ========================================================= */
-    // Versión del catálogo: sube en 1 cada vez que cambian servicios o precios
-    const VERSION_CATALOGO = 1;
+    // Versión del catálogo de ejemplo. Cada cambio de servicios o precios crea una versión nueva.
+    const VERSION_CATALOGO_EJEMPLO = 1;
 
     const AREAS = [
       { id: 'branding',    nombre: 'Branding',          descripcion: 'La identidad de tu marca: cómo se ve y cómo se reconoce.' },
@@ -59,7 +59,7 @@
       { id: 'ilustracion', nombre: 'Ilustración',       descripcion: 'Dibujos propios que hacen única a tu marca.' },
     ];
 
-    const SERVICIOS = [
+    const SERVICIOS_EJEMPLO = [
       { id: 'srv-logo-esencial', area: 'branding', nombre: 'Logo esencial', icono: 'pluma',
         incluye: ['2 propuestas de logo', '2 rondas de cambios', 'Archivos para web e impresión'], plazoDias: 10, precioDesde: 350000 },
       { id: 'srv-identidad-completa', area: 'branding', nombre: 'Identidad de marca completa', icono: 'estrella',
@@ -87,6 +87,14 @@
       { id: 'srv-mascota-marca', area: 'ilustracion', nombre: 'Mascota de marca', icono: 'carita',
         incluye: ['Diseño del personaje', '3 poses o expresiones', 'Archivos para web e impresión'], plazoDias: 15, precioDesde: 500000 },
     ];
+
+    // Catálogo de ejemplo con su versión (el que se carga la primera vez)
+    function crearCatalogoDeEjemplo() {
+      return {
+        version: VERSION_CATALOGO_EJEMPLO,
+        servicios: SERVICIOS_EJEMPLO.map((s) => ({ ...s, activo: true })),
+      };
+    }
 
     // Sectores (a qué se dedica el negocio). Lista cerrada.
     const SECTORES = ['Gastronomía', 'Comercio', 'Salud y bienestar', 'Turismo',
@@ -158,11 +166,196 @@
     function dosCifras(n) { return String(n).padStart(2, '0'); }
 
     /* =========================================================
+       MOTOR DE REGLAS
+       Es el «árbitro»: recibe comandos, los comprueba y devuelve
+       - aceptado: { ok: true, estado: <estado nuevo>, resultado }
+       - rechazado: { ok: false, estado: <el MISMO estado, sin tocar>, error: { codigo, mensaje, campos } }
+       Nunca cambia el estado a medias. No sabe nada de botones ni pantallas.
+       Cada comando: { id, tipo, datos }. El id evita aplicar dos veces el mismo comando.
+       ========================================================= */
+    const Motor = (() => {
+      // Reloj e identificadores reales (las pruebas pueden pasar unos fijos)
+      const relojReal = {
+        ahora: () => new Date().toISOString(),
+        nuevoId: (prefijo) => prefijo + '-' + ((window.crypto && crypto.randomUUID)
+          ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2, 8)),
+      };
+
+      // «Huella» de un comando: su tipo y datos en un texto siempre igual para los mismos datos
+      function ordenar(v) {
+        if (Array.isArray(v)) return v.map(ordenar);
+        if (v && typeof v === 'object') return Object.keys(v).sort().reduce((o, k) => { o[k] = ordenar(v[k]); return o; }, {});
+        return v;
+      }
+      const huella = (tipo, datos) => JSON.stringify(ordenar({ tipo, datos }));
+
+      const buscarServicio = (estado, id) => estado.catalogo.servicios.find((s) => s.id === id);
+      const fallo = (codigo, mensaje, campos) => ({ error: { codigo, mensaje, campos: campos || {} } });
+
+      function siguienteCodigo(registros) {
+        const mayor = registros.reduce((m, r) => Math.max(m, Number(String(r.codigo).split('-')[1]) || 0), 0);
+        return 'SDB-' + String(mayor + 1).padStart(3, '0');
+      }
+
+      // Reglas de cada tipo de comando
+      const reglas = {
+        // Sumar un servicio. Si ya está, no se duplica: la consulta conserva una sola línea.
+        SUMAR_SERVICIO(estado, datos) {
+          const servicio = buscarServicio(estado, datos.servicioId);
+          if (!servicio) return fallo('SERVICIO_INEXISTENTE', 'Ese servicio no existe en el catálogo.');
+          if (servicio.activo === false) return fallo('SERVICIO_INACTIVO', 'Ese servicio ya no está disponible.');
+          const ids = estado.consulta.ids;
+          if (ids.includes(servicio.id)) return { estado, resultado: { yaEstaba: true } };
+          return {
+            estado: { ...estado, consulta: {
+              ids: [...ids, servicio.id],
+              // La consulta recuerda con qué versión del catálogo se empezó a armar
+              versionCatalogo: ids.length === 0 ? estado.catalogo.version : estado.consulta.versionCatalogo,
+              // y el precio que la persona vio al sumar cada servicio
+              preciosVistos: { ...(estado.consulta.preciosVistos || {}), [servicio.id]: servicio.precioDesde },
+            } },
+            resultado: { yaEstaba: false },
+          };
+        },
+
+        // Quitar un servicio de la consulta
+        QUITAR_SERVICIO(estado, datos) {
+          const ids = estado.consulta.ids;
+          if (!ids.includes(datos.servicioId)) return { estado, resultado: { noEstaba: true } };
+          const restantes = ids.filter((id) => id !== datos.servicioId);
+          const preciosVistos = { ...(estado.consulta.preciosVistos || {}) };
+          delete preciosVistos[datos.servicioId];
+          return {
+            estado: { ...estado, consulta: {
+              ids: restantes,
+              versionCatalogo: restantes.length ? estado.consulta.versionCatalogo : null,
+              preciosVistos,
+            } },
+            resultado: { noEstaba: false },
+          };
+        },
+
+        // Revisar la consulta: la persona acepta los precios de la versión actual del catálogo
+        REVISAR_CONSULTA(estado) {
+          const ids = estado.consulta.ids;
+          if (ids.length === 0) return fallo('CONSULTA_VACIA', 'Tu consulta no tiene servicios.');
+          const servicios = ids.map((id) => buscarServicio(estado, id));
+          if (servicios.some((s) => !s || s.activo === false)) {
+            return fallo('SERVICIO_NO_DISPONIBLE', 'Uno de los servicios de tu consulta ya no está disponible. Quítalo para continuar.');
+          }
+          const preciosVistos = {};
+          servicios.forEach((s) => { preciosVistos[s.id] = s.precioDesde; });
+          return {
+            estado: { ...estado, consulta: { ids, versionCatalogo: estado.catalogo.version, preciosVistos } },
+            resultado: { versionCatalogo: estado.catalogo.version },
+          };
+        },
+
+        // SOLO PARA LA DEMO: sube todos los precios un porcentaje y crea una versión nueva del catálogo.
+        // (Se reemplazará por el editor de configuración.)
+        DEMO_CAMBIO_PRECIOS(estado, datos) {
+          const porcentaje = Number(datos.porcentaje);
+          if (!Number.isFinite(porcentaje) || porcentaje <= 0 || porcentaje > 100) {
+            return fallo('PORCENTAJE_INVALIDO', 'El porcentaje debe estar entre 1 y 100.');
+          }
+          // Redondeo a decenas de mil, como en una lista de precios real
+          const subir = (precio) => Math.round((precio * (1 + porcentaje / 100)) / 10000) * 10000;
+          const version = estado.catalogo.version + 1;
+          return {
+            estado: { ...estado, catalogo: {
+              version,
+              servicios: estado.catalogo.servicios.map((s) => ({ ...s, precioDesde: subir(s.precioDesde) })),
+            } },
+            resultado: { versionCatalogo: version },
+          };
+        },
+
+        // Confirmar la consulta: todo o nada
+        CONFIRMAR_CONSULTA(estado, datos, reloj) {
+          const { ids, versionCatalogo } = estado.consulta;
+          if (ids.length === 0) return fallo('CONSULTA_VACIA', 'Tu consulta no tiene servicios. Suma al menos uno.');
+          // Revisión: la consulta debe estar revisada con la versión actual del catálogo
+          if (versionCatalogo !== estado.catalogo.version || datos.versionCatalogoRevisada !== estado.catalogo.version) {
+            return fallo('REVISION_DESACTUALIZADA', 'El catálogo cambió desde que armaste tu consulta. Revisa los precios actualizados antes de confirmar.');
+          }
+          const servicios = ids.map((id) => buscarServicio(estado, id));
+          if (servicios.some((s) => !s || s.activo === false)) {
+            return fallo('SERVICIO_NO_DISPONIBLE', 'Uno de los servicios de tu consulta ya no está disponible. Quítalo para continuar.');
+          }
+          const formulario = datos.formulario || {};
+          const errores = validarDatosConsulta(formulario, estado.cupos);
+          if (Object.keys(errores).length > 0) {
+            return fallo('DATOS_INVALIDOS', 'No pudimos confirmar tu consulta. Revisa los campos marcados en rojo.', errores);
+          }
+
+          const ahora = reloj.ahora();
+          const lineas = servicios.map((s) => ({
+            servicioId: s.id, nombre: s.nombre, area: s.area,
+            precioAplicado: s.precioDesde, plazoDias: s.plazoDias,
+            cantidad: 1, cantidadMaxima: 1, // cada servicio se puede pedir una sola vez
+          }));
+          const registro = {
+            id: reloj.nuevoId('reg'),
+            codigo: siguienteCodigo(estado.registros),
+            estado: 'confirmada',
+            fecha: ahora,
+            versionCatalogo: estado.catalogo.version,
+            lineas,
+            total: lineas.reduce((suma, l) => suma + l.precioAplicado * l.cantidad, 0),
+            datos: {
+              nombre: formulario.nombre.trim(), sector: formulario.sector,
+              mes: formulario.mes, comentario: (formulario.comentario || '').trim(),
+            },
+            historial: [{ fecha: ahora, accion: 'Consulta confirmada' }],
+          };
+          return {
+            estado: {
+              ...estado,
+              registros: [...estado.registros, registro],
+              cupos: estado.cupos.map((c) => (c.mes === registro.datos.mes ? { ...c, ocupados: c.ocupados + 1 } : c)),
+              consulta: { ids: [], versionCatalogo: null, preciosVistos: {} },
+            },
+            resultado: { registroId: registro.id, codigo: registro.codigo },
+          };
+        },
+      };
+
+      // Punto de entrada único
+      function ejecutar(estado, comando, reloj = relojReal) {
+        const rechazo = (codigo, mensaje, campos) => ({ ok: false, estado, error: { codigo, mensaje, campos: campos || {} } });
+        if (!comando || typeof comando.id !== 'string' || !comando.id || !reglas[comando.tipo]) {
+          return rechazo('COMANDO_INVALIDO', 'La acción no es válida.');
+        }
+        const datos = comando.datos || {};
+        const h = huella(comando.tipo, datos);
+        const anterior = estado.comandos[comando.id];
+        if (anterior) {
+          // Mismo id y mismos datos: un solo efecto, se devuelve el mismo resultado
+          if (anterior.huella === h) return { ok: true, estado, resultado: anterior.resultado, repetido: true };
+          // Mismo id con otros datos: se rechaza sin escribir nada
+          return rechazo('COMANDO_REPETIDO_CON_OTROS_DATOS', 'Esta acción ya se registró con otros datos. No se hizo ningún cambio.');
+        }
+        let r;
+        try { r = reglas[comando.tipo](estado, datos, reloj); }
+        catch (e) { return rechazo('ERROR_INTERNO', 'Algo salió mal y no se hizo ningún cambio.'); }
+        if (r.error) return rechazo(r.error.codigo, r.error.mensaje, r.error.campos);
+        // Aceptado: se aplica el estado nuevo y se anota el comando (solo los aceptados se anotan)
+        return {
+          ok: true,
+          estado: { ...r.estado, comandos: { ...estado.comandos, [comando.id]: { huella: h, tipo: comando.tipo, resultado: r.resultado } } },
+          resultado: r.resultado,
+        };
+      }
+
+      return { ejecutar, huella, siguienteCodigo };
+    })();
+
+    /* =========================================================
        GUARDADO EN EL NAVEGADOR (localStorage)
        Todo se guarda bajo una sola clave propia de esta app.
        ========================================================= */
     const CLAVE_GUARDADO = 'serena-design-catalogo';
-    const VERSION_DATOS = 1; // versión del formato de lo guardado
+    const VERSION_DATOS = 2; // versión del formato de lo guardado
 
     const almacen = {
       // ¿El navegador deja guardar? Se prueba con una clave temporal propia.
@@ -181,10 +374,30 @@
         catch (e) { return { estado: 'bloqueado' }; }
         if (texto === null) return { estado: 'vacio' };
         try {
-          const datos = JSON.parse(texto);
+          let datos = JSON.parse(texto);
+          // Datos del formato antiguo (versión 1): se convierten al nuevo
+          // (Migración básica. Se completa con copia de seguridad en el punto 11.)
+          if (datos && datos.version === 1 && Array.isArray(datos.idsEnConsulta)) {
+            datos = {
+              version: 2,
+              catalogo: crearCatalogoDeEjemplo(),
+              cupos: datos.cupos, registros: datos.registros,
+              consulta: {
+                ids: datos.idsEnConsulta,
+                versionCatalogo: datos.idsEnConsulta.length ? VERSION_CATALOGO_EJEMPLO : null,
+                preciosVistos: Object.fromEntries(datos.idsEnConsulta.map((id) => {
+                  const s = SERVICIOS_EJEMPLO.find((x) => x.id === id); return [id, s ? s.precioDesde : 0];
+                })),
+              },
+              comandos: {}, formulario: datos.formulario,
+            };
+          }
           const valido = datos && datos.version === VERSION_DATOS &&
+            datos.catalogo && Array.isArray(datos.catalogo.servicios) && typeof datos.catalogo.version === 'number' &&
             Array.isArray(datos.cupos) && Array.isArray(datos.registros) &&
-            Array.isArray(datos.idsEnConsulta) && datos.formulario && typeof datos.formulario === 'object';
+            datos.consulta && Array.isArray(datos.consulta.ids) &&
+            datos.comandos && typeof datos.comandos === 'object' &&
+            datos.formulario && typeof datos.formulario === 'object';
           return valido ? { estado: 'ok', datos } : { estado: 'danado' };
         } catch (e) { return { estado: 'danado' }; }
       },
@@ -198,29 +411,33 @@
     };
 
     // Estado inicial: lo guardado o, si no hay nada, los datos de ejemplo
-    function datosDeEjemplo() {
+    const FORMULARIO_VACIO = { nombre: '', sector: '', mes: '', comentario: '' };
+    // Estado de ejemplo: lo que maneja el motor
+    function estadoDeEjemplo() {
       return {
+        catalogo: crearCatalogoDeEjemplo(),
         cupos: crearCuposDeEjemplo(),
         registros: [],
-        idsEnConsulta: [],
-        formulario: { nombre: '', sector: '', mes: '', comentario: '' },
+        consulta: { ids: [], versionCatalogo: null, preciosVistos: {} },
+        comandos: {},
       };
     }
     function cargarInicio() {
-      if (!almacen.disponible()) return { ...datosDeEjemplo(), aviso: 'bloqueado', puedeGuardar: false };
+      const ejemplo = { estado: estadoDeEjemplo(), formulario: { ...FORMULARIO_VACIO } };
+      if (!almacen.disponible()) return { ...ejemplo, aviso: 'bloqueado', puedeGuardar: false };
       const leido = almacen.leer();
       if (leido.estado === 'ok') {
         const d = leido.datos;
         return {
-          cupos: d.cupos, registros: d.registros,
-          idsEnConsulta: d.idsEnConsulta.filter((id) => SERVICIOS.some((s) => s.id === id)),
-          formulario: { ...datosDeEjemplo().formulario, ...d.formulario },
+          estado: { catalogo: d.catalogo, cupos: d.cupos, registros: d.registros,
+                    consulta: { preciosVistos: {}, ...d.consulta }, comandos: d.comandos },
+          formulario: { ...FORMULARIO_VACIO, ...d.formulario },
           aviso: null, puedeGuardar: true,
         };
       }
-      if (leido.estado === 'danado') return { ...datosDeEjemplo(), aviso: 'danado', puedeGuardar: false };
-      if (leido.estado === 'bloqueado') return { ...datosDeEjemplo(), aviso: 'bloqueado', puedeGuardar: false };
-      return { ...datosDeEjemplo(), aviso: null, puedeGuardar: true }; // primera vez
+      if (leido.estado === 'danado') return { ...ejemplo, aviso: 'danado', puedeGuardar: false };
+      if (leido.estado === 'bloqueado') return { ...ejemplo, aviso: 'bloqueado', puedeGuardar: false };
+      return { ...ejemplo, aviso: null, puedeGuardar: true }; // primera vez
     }
 
     // Aviso arriba de la página cuando no se puede guardar
@@ -362,8 +579,8 @@
     }
 
     // Un área con sus servicios
-    function SeccionArea({ area, numero, idsEnConsulta, alSumar }) {
-      const serviciosDelArea = SERVICIOS.filter((s) => s.area === area.id);
+    function SeccionArea({ area, numero, servicios, idsEnConsulta, alSumar }) {
+      const serviciosDelArea = servicios.filter((s) => s.area === area.id && s.activo !== false);
       return (
         <section id={'area-' + area.id} className="py-12 sm:py-16 border-t border-tinta">
           <div className="grid gap-6 lg:grid-cols-12">
@@ -384,13 +601,13 @@
     }
 
     // Catálogo completo: las cinco áreas una debajo de otra
-    function Catalogo({ idsEnConsulta, alSumar }) {
+    function Catalogo({ servicios, idsEnConsulta, alSumar }) {
       return (
         <main id="catalogo" className="px-4 sm:px-8 pt-12 pb-16">
           <div className="max-w-7xl mx-auto">
             <h2 className="font-titulo text-sm uppercase tracking-[0.25em] mb-6">Catálogo de servicios</h2>
             {AREAS.map((a, i) => (
-              <SeccionArea key={a.id} area={a} numero={i + 1} idsEnConsulta={idsEnConsulta} alSumar={alSumar} />
+              <SeccionArea key={a.id} area={a} numero={i + 1} servicios={servicios} idsEnConsulta={idsEnConsulta} alSumar={alSumar} />
             ))}
           </div>
         </main>
@@ -398,7 +615,7 @@
     }
 
     // Formulario de la consulta
-    function FormularioConsulta({ datos, cambiar, tocados, marcarTocado, cupos, alConfirmar, confirmando, intentoFallido }) {
+    function FormularioConsulta({ datos, cambiar, tocados, marcarTocado, cupos, alConfirmar, errorConfirmacion }) {
       const errores = validarDatosConsulta(datos, cupos);
       const ver = (campo) => tocados[campo] && errores[campo];   // mostrar error solo si ya se tocó el campo
       const claseCampo = (campo) =>
@@ -485,14 +702,14 @@
 
           {/* Confirmar */}
           <div className="mt-10 border-t border-tinta pt-6">
-            {intentoFallido && Object.keys(errores).length > 0 && (
+            {errorConfirmacion && (
               <p role="alert" className="mb-4 p-4 border-2 border-red-600 bg-red-50 text-red-800 text-sm font-medium">
-                No pudimos confirmar tu consulta. Revisa los campos marcados en rojo.
+                {errorConfirmacion}
               </p>
             )}
-            <button type="button" onClick={alConfirmar} disabled={confirmando}
-                    className="w-full min-h-[56px] bg-acento text-tinta font-titulo font-bold text-lg hover:bg-tinta hover:text-papel transition-colors disabled:opacity-60 disabled:cursor-wait">
-              {confirmando ? 'Confirmando…' : 'Confirmar consulta'}
+            <button type="button" onClick={alConfirmar}
+                    className="w-full min-h-[56px] bg-acento text-tinta font-titulo font-bold text-lg hover:bg-tinta hover:text-papel transition-colors">
+              Confirmar consulta
             </button>
             <p className="mt-3 text-xs text-tinta/60">
               Al confirmar se reserva un cupo del mes elegido y recibirás un código para tu consulta.
@@ -502,11 +719,36 @@
       );
     }
 
+    // Aviso cuando el catálogo cambió mientras la consulta estaba a medias
+    function AvisoCatalogoCambiado({ lineas, preciosVistos, alRevisar }) {
+      const cambios = lineas.filter((s) => preciosVistos[s.id] !== undefined && preciosVistos[s.id] !== s.precioDesde);
+      return (
+        <div role="status" className="mt-8 border-2 border-tinta bg-yellow-300 p-5 sm:p-6">
+          <p className="font-titulo font-bold text-xl leading-tight">El catálogo cambió desde que armaste tu consulta.</p>
+          <p className="mt-1 text-sm">Revisa los precios actualizados. No podrás confirmar hasta aceptarlos.</p>
+          {cambios.length > 0 && (
+            <ul className="mt-4 space-y-1 text-sm">
+              {cambios.map((s) => (
+                <li key={s.id}>
+                  <span className="font-semibold">{s.nombre}:</span>{' '}
+                  antes {formatoCLP(preciosVistos[s.id])} → <span className="font-semibold">ahora {formatoCLP(s.precioDesde)}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+          <button type="button" onClick={alRevisar}
+                  className="mt-5 w-full sm:w-auto min-h-[48px] px-6 bg-tinta text-papel font-titulo font-bold hover:bg-acento hover:text-tinta transition-colors">
+            Revisar y aceptar precios actualizados
+          </button>
+        </div>
+      );
+    }
+
     // Pantalla «Mi consulta»
-    function PantallaConsulta({ idsEnConsulta, alQuitar, irA, formulario }) {
+    function PantallaConsulta({ servicios, idsEnConsulta, consulta, versionCatalogo, alRevisar, alQuitar, irA, formulario }) {
       // Busca cada servicio por su id, en el orden en que se sumó
       const lineas = idsEnConsulta
-        .map((id) => SERVICIOS.find((s) => s.id === id))
+        .map((id) => servicios.find((s) => s.id === id))
         .filter(Boolean);
       const total = lineas.reduce((suma, s) => suma + s.precioDesde, 0);
       const nombreArea = (id) => (AREAS.find((a) => a.id === id) || {}).nombre;
@@ -529,6 +771,10 @@
               </div>
             ) : (
               <>
+                {consulta.versionCatalogo !== versionCatalogo && (
+                  <AvisoCatalogoCambiado lineas={lineas} preciosVistos={consulta.preciosVistos || {}} alRevisar={alRevisar} />
+                )}
+
                 <ul className="mt-10 border-t border-tinta">
                   {lineas.map((s) => (
                     <li key={s.id} className="border-b border-tinta py-5 flex items-start gap-4">
@@ -603,6 +849,10 @@
 
     // Pantalla de consulta confirmada
     function PantallaConfirmada({ registro, irA }) {
+      // Durante medio segundo los botones no responden: así un doble clic en
+      // «Confirmar» no pulsa sin querer un botón de esta pantalla.
+      const [listo, setListo] = React.useState(false);
+      React.useEffect(() => { const t = setTimeout(() => setListo(true), 600); return () => clearTimeout(t); }, []);
       if (!registro) return null;
       return (
         <main className="px-4 sm:px-8 pt-28 pb-16 min-h-[70vh]">
@@ -641,7 +891,7 @@
             </div>
             <p className="mt-2 text-xs text-tinta/60">Precios guardados con la versión {registro.versionCatalogo} del catálogo.</p>
 
-            <div className="mt-10 flex flex-col sm:flex-row gap-3">
+            <div className={'mt-10 flex flex-col sm:flex-row gap-3 ' + (listo ? '' : 'pointer-events-none')}>
               <a href={enlaceWhatsApp(registro)} target="_blank" rel="noopener noreferrer"
                  className="inline-flex items-center justify-center gap-3 min-h-[52px] px-6 bg-[#25D366] text-tinta font-titulo font-bold hover:bg-tinta hover:text-papel transition-colors">
                 <svg viewBox="0 0 24 24" className="w-5 h-5" fill="currentColor" aria-hidden="true">
@@ -663,7 +913,12 @@
     }
 
     // Pie de página
-    function Pie() {
+    function Pie({ versionCatalogo, alSimularCambio }) {
+      const [mensaje, setMensaje] = React.useState('');
+      function simular() {
+        const r = alSimularCambio();
+        setMensaje(r.ok ? 'Precios subidos un 10 %. El catálogo pasó a la versión ' + r.resultado.versionCatalogo + '.' : r.error.mensaje);
+      }
       return (
         <footer className="bg-tinta text-papel px-4 sm:px-8 py-12">
           <div className="max-w-7xl mx-auto">
@@ -675,6 +930,20 @@
             <p className="mt-10 pt-6 border-t border-papel/20 text-xs text-papel/50">
               Demostración con datos ficticios. Precios y plazos orientativos, no confirmados.
             </p>
+
+            {/* Herramientas de la demo (para revisar el proyecto) */}
+            <details className="mt-6 border border-papel/30 text-sm">
+              <summary className="cursor-pointer min-h-[44px] px-4 flex items-center font-medium text-papel/80">Herramientas de la demo</summary>
+              <div className="px-4 pb-4">
+                <p className="text-xs text-papel/60">Versión actual del catálogo: {versionCatalogo}</p>
+                <button type="button" onClick={simular}
+                        className="mt-3 min-h-[44px] px-4 border border-papel/60 hover:bg-papel hover:text-tinta transition-colors">
+                  Simular cambio de precios (+10 %)
+                </button>
+                <p className="mt-2 text-xs text-papel/60">Sube todos los precios del catálogo y crea una versión nueva. Las consultas ya confirmadas conservan sus precios.</p>
+                {mensaje && <p role="status" className="mt-2 text-xs text-acento">{mensaje}</p>}
+              </div>
+            </details>
           </div>
         </footer>
       );
@@ -682,92 +951,86 @@
 
     // La aplicación: une todas las piezas
     function App() {
-      // La consulta guarda solo los ids de los servicios elegidos
       // Al abrir: recupera lo guardado o carga los datos de ejemplo (una sola vez)
       const inicio = React.useMemo(() => cargarInicio(), []);
       const [aviso, setAviso] = React.useState(inicio.aviso);
 
-      const [idsEnConsulta, setIdsEnConsulta] = React.useState(inicio.idsEnConsulta);
+      // Estado que maneja el motor (catálogo, cupos, registros, consulta, comandos).
+      // estadoRef guarda siempre la última versión, para que dos clics seguidos
+      // vean el resultado del primero.
+      const estadoRef = React.useRef(inicio.estado);
+      const [estado, setEstado] = React.useState(inicio.estado);
 
-      // Sumar un servicio: si su id ya está en la lista, no se añade otra vez
-      function sumarServicio(id) {
-        setIdsEnConsulta((actual) => (actual.includes(id) ? actual : [...actual, id]));
+      // Todas las acciones pasan por el motor
+      function enviarAlMotor(tipo, datos, id) {
+        const comando = { id: id || nuevoIdComando(), tipo, datos };
+        const respuesta = Motor.ejecutar(estadoRef.current, comando);
+        if (respuesta.ok && respuesta.estado !== estadoRef.current) {
+          estadoRef.current = respuesta.estado;
+          setEstado(respuesta.estado);
+        }
+        return respuesta;
+      }
+      function nuevoIdComando() {
+        return 'cmd-' + ((window.crypto && crypto.randomUUID) ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2, 8));
       }
 
-      // Quitar un servicio de la consulta
-      function quitarServicio(id) {
-        setIdsEnConsulta((actual) => actual.filter((x) => x !== id));
-      }
-
-      // Cupos de los meses y datos del formulario
-      const [cupos, setCupos] = React.useState(inicio.cupos);
+      // Formulario (lo que se está escribiendo; no pasa por el motor hasta confirmar)
       const [datos, setDatos] = React.useState(inicio.formulario);
       const [tocados, setTocados] = React.useState({});
-      const cambiar = (campo, valor) => setDatos((d) => ({ ...d, [campo]: valor }));
+      const [errorConfirmacion, setErrorConfirmacion] = React.useState(null);
+      // Id del comando «confirmar»: se reutiliza en clics repetidos con los mismos datos
+      const idConfirmarRef = React.useRef(null);
+      const olvidarIdConfirmar = () => { idConfirmarRef.current = null; };
+
+      const cambiar = (campo, valor) => {
+        olvidarIdConfirmar();
+        setErrorConfirmacion(null);
+        setDatos((d) => ({ ...d, [campo]: valor }));
+      };
       const marcarTocado = (campo) => setTocados((t) => ({ ...t, [campo]: true }));
 
-      // Consultas confirmadas (registros) y estado de la confirmación
-      const [registros, setRegistros] = React.useState(inicio.registros);
+      function sumarServicio(id) { olvidarIdConfirmar(); enviarAlMotor('SUMAR_SERVICIO', { servicioId: id }); }
+      function quitarServicio(id) { olvidarIdConfirmar(); enviarAlMotor('QUITAR_SERVICIO', { servicioId: id }); }
+      function revisarConsulta() {
+        olvidarIdConfirmar();
+        const r = enviarAlMotor('REVISAR_CONSULTA', {});
+        setErrorConfirmacion(r.ok ? null : r.error.mensaje);
+      }
+      function simularCambioPrecios() {
+        olvidarIdConfirmar();
+        return enviarAlMotor('DEMO_CAMBIO_PRECIOS', { porcentaje: 10 });
+      }
 
       // Cada vez que cambia algo importante, se guarda en el navegador
       React.useEffect(() => {
         if (!inicio.puedeGuardar) return; // bloqueado o dañado: no se toca lo guardado
-        const ok = almacen.guardar({ cupos, registros, idsEnConsulta, formulario: datos });
+        const ok = almacen.guardar({ ...estado, formulario: datos });
         setAviso(ok ? null : 'fallo');
-      }, [cupos, registros, idsEnConsulta, datos]);
+      }, [estado, datos]);
+
+      // Confirmar la consulta (el motor decide)
       const [ultimaConfirmada, setUltimaConfirmada] = React.useState(null);
-      const [confirmando, setConfirmando] = React.useState(false);
-      const [intentoFallido, setIntentoFallido] = React.useState(false);
-
-      // Siguiente código: SDB-001, SDB-002… (continúa desde el mayor guardado)
-      function siguienteCodigo(lista) {
-        const mayor = lista.reduce((m, r) => Math.max(m, Number(r.codigo.split('-')[1]) || 0), 0);
-        return 'SDB-' + String(mayor + 1).padStart(3, '0');
-      }
-
-      // Confirmar la consulta
       function confirmarConsulta() {
-        if (confirmando) return;
-        setConfirmando(true);
+        if (!idConfirmarRef.current) idConfirmarRef.current = nuevoIdComando();
+        const respuesta = enviarAlMotor('CONFIRMAR_CONSULTA', {
+          formulario: datos,
+          versionCatalogoRevisada: estadoRef.current.consulta.versionCatalogo,
+        }, idConfirmarRef.current);
 
-        // 1. Comprobar todo
-        const errores = validarDatosConsulta(datos, cupos);
-        const lineasServicios = idsEnConsulta.map((id) => SERVICIOS.find((s) => s.id === id)).filter(Boolean);
-        if (lineasServicios.length === 0) errores.servicios = 'Suma al menos un servicio.';
-        if (Object.keys(errores).length > 0) {
+        if (!respuesta.ok) {
+          // Rechazado: nada cambió. Se muestran los errores y se conserva lo escrito.
           setTocados({ nombre: true, sector: true, mes: true, comentario: true });
-          setIntentoFallido(true);
-          setConfirmando(false);
-          return; // no se toca nada: los datos escritos se conservan
+          setErrorConfirmacion(respuesta.error.mensaje);
+          return;
         }
-
-        // 2. Armar el registro con los precios de este momento
-        const ahora = new Date().toISOString();
-        const lineas = lineasServicios.map((s) => ({
-          servicioId: s.id, nombre: s.nombre, area: s.area,
-          precioAplicado: s.precioDesde, plazoDias: s.plazoDias, cantidad: 1,
-        }));
-        const registro = {
-          id: 'reg-' + Date.now() + '-' + Math.random().toString(36).slice(2, 7),
-          codigo: siguienteCodigo(registros),
-          estado: 'confirmada',
-          fecha: ahora,
-          versionCatalogo: VERSION_CATALOGO,
-          lineas,
-          total: lineas.reduce((suma, l) => suma + l.precioAplicado * l.cantidad, 0),
-          datos: { nombre: datos.nombre.trim(), sector: datos.sector, mes: datos.mes, comentario: datos.comentario.trim() },
-          historial: [{ fecha: ahora, accion: 'Consulta confirmada' }],
-        };
-
-        // 3. Guardar, bajar el cupo y vaciar la consulta
-        setRegistros((r) => [...r, registro]);
-        setCupos((cs) => cs.map((c) => (c.mes === registro.datos.mes ? { ...c, ocupados: c.ocupados + 1 } : c)));
-        setIdsEnConsulta([]);
-        setDatos({ nombre: '', sector: '', mes: '', comentario: '' });
-        setTocados({});
-        setIntentoFallido(false);
+        const registro = respuesta.estado.registros.find((r) => r.id === respuesta.resultado.registroId);
         setUltimaConfirmada(registro);
-        setConfirmando(false);
+        if (!respuesta.repetido) {
+          setDatos({ ...FORMULARIO_VACIO });
+          setTocados({});
+          setErrorConfirmacion(null);
+        }
         irA('confirmada');
       }
 
@@ -787,6 +1050,9 @@
         else window.scrollTo(0, 0);
       }, [posicion]);
 
+      const idsEnConsulta = estado.consulta.ids;
+      const servicios = estado.catalogo.servicios;
+
       return (
         <>
           <BarraSuperior cantidad={idsEnConsulta.length} vista={vista} irA={irA} />
@@ -794,21 +1060,25 @@
           {vista === 'catalogo' ? (
             <>
               <Presentacion />
-              <Catalogo idsEnConsulta={idsEnConsulta} alSumar={sumarServicio} />
+              <Catalogo servicios={servicios} idsEnConsulta={idsEnConsulta} alSumar={sumarServicio} />
             </>
           ) : (
             vista === 'consulta' ? (
-              <PantallaConsulta idsEnConsulta={idsEnConsulta} alQuitar={quitarServicio} irA={irA}
-                                formulario={{ datos, cambiar, tocados, marcarTocado, cupos,
-                                              alConfirmar: confirmarConsulta, confirmando, intentoFallido }} />
+              <PantallaConsulta servicios={servicios} idsEnConsulta={idsEnConsulta} alQuitar={quitarServicio} irA={irA}
+                                consulta={estado.consulta} versionCatalogo={estado.catalogo.version} alRevisar={revisarConsulta}
+                                formulario={{ datos, cambiar, tocados, marcarTocado, cupos: estado.cupos,
+                                              alConfirmar: confirmarConsulta, errorConfirmacion }} />
             ) : (
               <PantallaConfirmada registro={ultimaConfirmada} irA={irA} />
             )
           )}
-          <Pie />
+          <Pie versionCatalogo={estado.catalogo.version} alSimularCambio={simularCambioPrecios} />
         </>
       );
     }
+
+    // El motor queda disponible para las pruebas (se puede usar sin pasar por botones)
+    window.SerenaMotor = Motor;
 
     ReactDOM.createRoot(document.getElementById('raiz')).render(<App />);
   </script>
