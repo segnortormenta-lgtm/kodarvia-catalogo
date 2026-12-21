@@ -160,14 +160,6 @@
       const f = new Date(fecha.getFullYear(), fecha.getMonth() + mas, 1);
       return f.getFullYear() + '-' + String(f.getMonth() + 1).padStart(2, '0');
     }
-    function crearCuposDeEjemplo(hoy = new Date()) {
-      const ejemplo = [
-        { capacidad: 4, ocupados: 3 }, // mes actual    -> queda 1: «Último cupo»
-        { capacidad: 4, ocupados: 1 }, // mes siguiente -> quedan 3: «Con cupo»
-        { capacidad: 4, ocupados: 0 }, // el otro       -> quedan 4: «Con cupo»
-      ];
-      return ejemplo.map((c, i) => ({ mes: claveMes(hoy, i), ...c }));
-    }
     // Cuando pasa un mes: sale de la lista y entra uno nuevo con 4 cupos.
     // Devuelve la MISMA lista si no hay nada que cambiar.
     function renovarMeses(cupos, hoy = new Date()) {
@@ -959,18 +951,35 @@
 
       // Propuestas
       if (!Array.isArray(d.propuestas)) p.push('Las propuestas no tienen el formato correcto.');
-      else d.propuestas.forEach((x, i) => {
-        if (!x || !esTexto(x.id) || !['pendiente', 'aprobada', 'rechazada'].includes(x.estado) || !x.cambio) { p.push('Propuesta ' + (i + 1) + ': no es válida.'); return; }
-        if (x.registroId && !idsRegistros.has(x.registroId)) p.push('Propuesta ' + (i + 1) + ': hace referencia a una consulta inexistente (' + x.registroId + ').');
-      });
+      else {
+        const idsProp = new Set();
+        d.propuestas.forEach((x, i) => {
+          if (!x || !esTexto(x.id) || !['pendiente', 'aprobada', 'rechazada'].includes(x.estado) || !x.cambio) { p.push('Propuesta ' + (i + 1) + ': no es válida.'); return; }
+          if (idsProp.has(x.id)) p.push('Id de propuesta repetido: ' + x.id + '.'); else idsProp.add(x.id);
+          if (x.registroId && !idsRegistros.has(x.registroId)) p.push('Propuesta ' + (i + 1) + ': hace referencia a una consulta inexistente (' + x.registroId + ').');
+          // Una propuesta PENDIENTE solo puede apuntar a servicios que existen (las resueltas pueden citar uno ya borrado)
+          if (x.estado === 'pendiente' && x.cambio.servicioId && idsServicios.size && !idsServicios.has(x.cambio.servicioId)) p.push('Propuesta ' + (i + 1) + ': hace referencia a un servicio inexistente (' + x.cambio.servicioId + ').');
+          if (x.creadaPor && !buscarPersona(x.creadaPor)) p.push('Propuesta ' + (i + 1) + ': la creó una persona desconocida.');
+          if (x.estado !== 'pendiente' && x.resueltaPor && x.resueltaPor === x.creadaPor) p.push('Propuesta ' + (i + 1) + ': la decidió la misma persona que la creó.');
+        });
+      }
 
       // Comandos y eventos
-      if (!d.comandos || typeof d.comandos !== 'object' || Array.isArray(d.comandos)) p.push('El registro de comandos no tiene el formato correcto.');
+      const comandosOk = d.comandos && typeof d.comandos === 'object' && !Array.isArray(d.comandos);
+      if (!comandosOk) p.push('El registro de comandos no tiene el formato correcto.');
+      else Object.entries(d.comandos).forEach(([clave, c]) => {
+        if (!c || c.id !== clave || !esTexto(c.tipo)) p.push('Comando ' + clave + ': no es válido (id o tipo).');
+        else if (c.estado !== undefined && !['aplicado', 'rechazado'].includes(c.estado)) p.push('Comando ' + clave + ': estado no válido.');
+      });
       if (!Array.isArray(d.eventos)) p.push('El registro de eventos no tiene el formato correcto.');
-      else if (d.comandos && typeof d.comandos === 'object') {
+      else if (comandosOk) {
+        const idsEv = new Set();
         d.eventos.forEach((e, i) => {
-          if (!e || !esTexto(e.id) || !esTexto(e.tipo)) p.push('Evento ' + (i + 1) + ': no es válido.');
-          else if (e.comandoId && !d.comandos[e.comandoId]) p.push('Evento ' + (i + 1) + ': hace referencia a un comando inexistente (' + e.comandoId + ').');
+          if (!e || !esTexto(e.id) || !esTexto(e.tipo)) { p.push('Evento ' + (i + 1) + ': no es válido.'); return; }
+          if (idsEv.has(e.id)) p.push('Id de evento repetido: ' + e.id + '.'); else idsEv.add(e.id);
+          if (e.comandoId && !d.comandos[e.comandoId]) p.push('Evento ' + (i + 1) + ': hace referencia a un comando inexistente (' + e.comandoId + ').');
+          else if (e.comandoId && d.comandos[e.comandoId].estado === 'rechazado') p.push('Evento ' + (i + 1) + ': viene de un comando rechazado (no debería tener efecto).');
+          if (esEntero(d.revision) && esEntero(e.revision) && e.revision > d.revision) p.push('Evento ' + (i + 1) + ': tiene una revisión posterior a la de los datos.');
         });
       }
       if (!d.formulario || typeof d.formulario !== 'object') p.push('El formulario guardado no tiene el formato correcto.');
@@ -2653,6 +2662,38 @@
           const foto = instantanea(e, FORM);
           ok(foto.schemaVersion === 2 && foto.revision === e.revision && foto.cupos.every((x) => x.ocupados === undefined), 'La instantánea lleva schemaVersion y revisión, sin contadores de cupos');
           ok(desdeInstantanea(foto).estado.cupos.find((x) => x.mes === '2027-03').ocupados === 1, 'Al cargarla, los ocupados se recalculan desde las consultas (marzo 1)');
+        }],
+        ['P22', 'Copias y migración v1: se rechaza todo lo inconsistente sin restaurar a medias; una v1 válida se acepta migrada y solo se toca la clave de la app', (ok) => {
+          const semilla = instantanea(crearSemilla(new Date(2027, 1, 10)), FORMULARIO_VACIO);
+          ok(validarDatosGuardados(semilla).length === 0, 'La semilla de ejemplo pasa la validación completa');
+          // v1 según el briefing: schemaVersion 1, entidades de la semilla, sin eventos ni comandos
+          const v1 = { schemaVersion: 1, catalogo: semilla.catalogo, cupos: semilla.cupos, registros: semilla.registros,
+                       consulta: semilla.consulta, propuestas: [], formulario: FORMULARIO_VACIO };
+          const r1 = comprobarCopia(JSON.stringify(v1));
+          ok(r1.ok && r1.resumen.migrado && r1.datos.estado.revision === 1 && r1.datos.estado.eventos.length === 0
+             && igual(r1.datos.estado.registros.map((x) => x.id), semilla.registros.map((x) => x.id)), 'Copia v1 válida: se acepta migrada (revision 1, sin eventos, mismos ids)');
+          const s = sesion(); confirmar(s, ['srv-a']);
+          const prop = { id: 'prop-x', estado: 'pendiente', cambio: { tipo: 'DESACTIVAR_SERVICIO', servicioId: 'srv-a' }, creadaPor: 'ana', motivo: 'Prueba' };
+          const v = { ...instantanea(s.estado, FORM), propuestas: [prop] };
+          ok(comprobarCopia(JSON.stringify(v)).ok, 'Copia v2 de referencia válida');
+          const malas = [
+            ['v1 sin catálogo', JSON.stringify({ ...v1, catalogo: undefined })],
+            ['v1 con consulta duplicada', JSON.stringify({ ...v1, registros: [v1.registros[0], v1.registros[0]] })],
+            ['propuesta repetida', JSON.stringify({ ...v, propuestas: [prop, prop] })],
+            ['propuesta sobre servicio inexistente', JSON.stringify({ ...v, propuestas: [{ ...prop, cambio: { ...prop.cambio, servicioId: 'srv-zz' } }] })],
+            ['propuesta sobre consulta inexistente', JSON.stringify({ ...v, propuestas: [{ ...prop, registroId: 'reg-zz' }] })],
+            ['propuesta decidida por quien la creó', JSON.stringify({ ...v, propuestas: [{ ...prop, estado: 'aprobada', resueltaPor: 'ana' }] })],
+            ['evento repetido', JSON.stringify({ ...v, eventos: [v.eventos[0], v.eventos[0]] })],
+            ['evento posterior a la revisión', JSON.stringify({ ...v, revision: 0 })],
+            ['comando con id distinto de su clave', JSON.stringify({ ...v, comandos: { ...v.comandos, c1: { ...v.comandos.c1, id: 'otro' } } })],
+            ['sin revisión general', JSON.stringify({ ...v, revision: undefined })],
+          ];
+          malas.forEach(([nombre, texto]) => { const r = comprobarCopia(texto); ok(!r.ok && !r.datos && r.problemas.length > 0, 'Rechaza «' + nombre + '»: ' + (r.problemas ? r.problemas[0] : '')); });
+          // Restaurar escribe solo la clave de la app
+          const st = crearStorageMemoria({ 'otra-app': 'no tocar', [CLAVE_GUARDADO + ':copia-v1']: 'copia vieja' });
+          const alm = crearAlmacen(() => st);
+          ok(alm.guardar({ ...r1.datos.estado, formulario: r1.datos.formulario }), 'Se guarda la copia restaurada');
+          ok(st.getItem('otra-app') === 'no tocar' && st.getItem(CLAVE_GUARDADO + ':copia-v1') === 'copia vieja' && Object.keys(st.datos).length === 3, 'Solo cambia la clave de la app; el resto queda intacto');
         }],
       ];
 
