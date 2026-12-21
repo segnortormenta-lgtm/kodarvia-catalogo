@@ -3,12 +3,12 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Serena Design &amp; Branding · Catálogo</title>
+  <title>Txerrera Estudio Creativo · Catálogo</title>
 
   <!-- Tipografías (Google Fonts) -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
 
   <!-- Herramientas cargadas desde internet (no hay que instalar nada) -->
   <script src="https://cdn.tailwindcss.com"></script>
@@ -21,13 +21,20 @@
     tailwind.config = {
       theme: {
         extend: {
+          // Paleta del briefing de Txerrera
           colors: {
-            tinta: '#0a0a0a',               // negro casi puro
-            papel: '#f4f2ee',               // blanco cálido
-            acento: { DEFAULT: '#ff4f1a', oscuro: '#d93c0b' } // naranja atardecer de La Serena
+            tinta: '#1B1B1F',     // textos, títulos y botones principales
+            papel: '#FAFAF7',     // fondo general («mucho blanco»)
+            blanco: '#FFFFFF',    // tarjetas
+            acento: {
+              DEFAULT: '#FF5A4E', // coral intenso: acento, íconos, títulos grandes, botón confirmar
+              texto: '#B8352A',   // coral oscuro para letra pequeña sobre blanco (contraste 5,6 a 1)
+            },
+            petroleo: '#2F6F73',  // estados positivos: «Con cupo», «En tu consulta», éxito
+            mostaza: '#F2C14E',   // avisos
           },
           fontFamily: {
-            titulo: ['"Space Grotesk"', 'system-ui', 'sans-serif'],
+            titulo: ['"Bricolage Grotesque"', 'system-ui', 'sans-serif'],
             texto: ['Inter', 'system-ui', 'sans-serif']
           }
         }
@@ -37,6 +44,10 @@
   <style>
     html { scroll-behavior: smooth; scroll-padding-top: 72px; }
     body { -webkit-tap-highlight-color: transparent; }
+    /* Uso con teclado: marco coral bien visible en el elemento activo */
+    a:focus-visible, button:focus-visible, summary:focus-visible, input[type=radio]:focus-visible, input[type=file]:focus-visible {
+      outline: 3px solid #FF5A4E; outline-offset: 2px;
+    }
   </style>
 </head>
 <body class="bg-papel text-tinta font-texto antialiased">
@@ -59,34 +70,42 @@
       { id: 'ilustracion', nombre: 'Ilustración',       descripcion: 'Dibujos propios que hacen única a tu marca.' },
     ];
 
+    // Catálogo del briefing de Txerrera Estudio Creativo (precios «desde» en CLP y plazos en días hábiles; todo de ejemplo).
+    // «Esto incluye» no viene en el briefing: se completó de forma coherente.
+    // unidad: texto que acompaña al precio (p. ej., «por mes»). tipoPlazo 'inicio': el plazo indica cuándo empieza, no cuándo se entrega.
     const SERVICIOS_EJEMPLO = [
-      { id: 'srv-logo-esencial', area: 'branding', nombre: 'Logo esencial', icono: 'pluma',
-        incluye: ['2 propuestas de logo', '2 rondas de cambios', 'Archivos para web e impresión'], plazoDias: 10, precioDesde: 350000 },
-      { id: 'srv-identidad-completa', area: 'branding', nombre: 'Identidad de marca completa', icono: 'estrella',
-        incluye: ['Logo y variantes', 'Paleta de colores y tipografías', 'Manual de marca básico'], plazoDias: 20, precioDesde: 900000 },
-      { id: 'srv-rediseno-logo', area: 'branding', nombre: 'Rediseño de logo', icono: 'flechas',
-        incluye: ['Análisis del logo actual', '1 propuesta renovada', '2 rondas de cambios'], plazoDias: 7, precioDesde: 250000 },
+      { id: 'srv-logotipo-paleta', area: 'branding', nombre: 'Logotipo y paleta', icono: 'pluma',
+        incluye: ['2 propuestas de logotipo', 'Paleta de colores', '2 rondas de ajustes', 'Archivos para web e impresión'], plazoDias: 10, precioDesde: 280000 },
+      { id: 'srv-identidad-visual', area: 'branding', nombre: 'Identidad visual completa con manual básico', icono: 'estrella',
+        incluye: ['Logotipo y variantes', 'Paleta y tipografías', 'Aplicaciones principales', 'Manual de marca básico'], plazoDias: 20, precioDesde: 650000 },
 
-      { id: 'srv-landing', area: 'web', nombre: 'Landing page', icono: 'pagina',
-        incluye: ['1 página con secciones', 'Diseño adaptado a celular', 'Formulario de contacto'], plazoDias: 15, precioDesde: 600000 },
-      { id: 'srv-web-corporativa', area: 'web', nombre: 'Sitio web corporativo', icono: 'mundo',
-        incluye: ['Hasta 5 páginas', 'Diseño adaptado a celular', 'Capacitación para editar textos'], plazoDias: 30, precioDesde: 1400000 },
+      { id: 'srv-landing', area: 'web', nombre: 'Landing de una página', icono: 'pagina',
+        incluye: ['Una página con secciones', 'Diseño adaptado a celular', 'Botón de contacto o WhatsApp'], plazoDias: 12, precioDesde: 350000 },
+      { id: 'srv-sitio-institucional', area: 'web', nombre: 'Sitio institucional de hasta 5 secciones', icono: 'mundo',
+        incluye: ['Hasta 5 secciones', 'Diseño adaptado a celular', 'Formulario de contacto', 'Guía para editar textos'], plazoDias: 25, precioDesde: 780000 },
 
-      { id: 'srv-redes-mes', area: 'marketing', nombre: 'Gestión de redes (1 mes)', icono: 'burbuja',
-        incluye: ['12 publicaciones', 'Calendario de contenidos', 'Informe mensual simple'], plazoDias: 5, precioDesde: 300000 },
-      { id: 'srv-campana-anuncios', area: 'marketing', nombre: 'Campaña de anuncios', icono: 'megafono',
-        incluye: ['Diseño de 4 anuncios', 'Configuración de la campaña', 'Informe de resultados'], plazoDias: 10, precioDesde: 450000 },
+      { id: 'srv-pack-redes', area: 'marketing', nombre: 'Pack de 12 piezas para redes', icono: 'burbuja',
+        incluye: ['12 piezas para publicar', 'Formatos para feed e historias', 'Textos breves para cada pieza'], plazoDias: 7, precioDesde: 180000 },
+      { id: 'srv-gestion-redes', area: 'marketing', nombre: 'Gestión mensual de redes', icono: 'megafono',
+        incluye: ['Calendario de publicaciones del mes', 'Diseño y publicación de piezas', 'Respuesta a mensajes en horario hábil', 'Informe simple a fin de mes'],
+        plazoDias: 5, tipoPlazo: 'inicio', precioDesde: 320000, unidad: 'por mes' },
 
-      { id: 'srv-papeleria', area: 'grafico', nombre: 'Papelería corporativa', icono: 'tarjeta',
-        incluye: ['Tarjeta de presentación', 'Hoja membretada', 'Firma de correo'], plazoDias: 5, precioDesde: 200000 },
-      { id: 'srv-catalogo-folleto', area: 'grafico', nombre: 'Catálogo o folleto', icono: 'libro',
-        incluye: ['Hasta 8 páginas', 'Maquetación de textos e imágenes', 'Archivo listo para imprenta'], plazoDias: 8, precioDesde: 280000 },
+      { id: 'srv-tarjetas-papeleria', area: 'grafico', nombre: 'Tarjetas y papelería', icono: 'tarjeta',
+        incluye: ['Tarjeta personal', 'Hoja membretada', 'Firma para el correo'], plazoDias: 5, precioDesde: 90000 },
+      { id: 'srv-carta-menu', area: 'grafico', nombre: 'Carta o menú de hasta 4 caras', icono: 'libro',
+        incluye: ['Hasta 4 caras', 'Diseño con tu identidad', 'Archivo listo para imprenta'], plazoDias: 7, precioDesde: 140000 },
+      { id: 'srv-folleto-afiche', area: 'grafico', nombre: 'Folleto o afiche', icono: 'afiche',
+        incluye: ['Una pieza impresa', '2 rondas de ajustes', 'Archivo listo para imprenta'], plazoDias: 4, precioDesde: 75000 },
 
-      { id: 'srv-ilustracion-editorial', area: 'ilustracion', nombre: 'Ilustración editorial', icono: 'imagen',
-        incluye: ['1 ilustración a color', '2 rondas de cambios', 'Archivo en alta resolución'], plazoDias: 5, precioDesde: 180000 },
-      { id: 'srv-mascota-marca', area: 'ilustracion', nombre: 'Mascota de marca', icono: 'carita',
-        incluye: ['Diseño del personaje', '3 poses o expresiones', 'Archivos para web e impresión'], plazoDias: 15, precioDesde: 500000 },
+      { id: 'srv-ilustracion-marca', area: 'ilustracion', nombre: 'Ilustración simple para marca', icono: 'imagen',
+        incluye: ['Una ilustración a color', '2 rondas de ajustes', 'Archivo en alta resolución'], plazoDias: 6, precioDesde: 120000 },
+      { id: 'srv-set-iconos', area: 'ilustracion', nombre: 'Set de 6 íconos a medida', icono: 'cuadricula',
+        incluye: ['6 íconos con un mismo estilo', 'Versión a color y a una tinta', 'Archivos para web e impresión'], plazoDias: 8, precioDesde: 160000 },
     ];
+
+    // Textos de precio y plazo de un servicio (o de una línea ya confirmada)
+    function textoPrecio(s, precio = s.precioDesde) { return formatoCLP(precio) + (s.unidad ? ' ' + s.unidad : ''); }
+    function textoPlazo(s) { return (s.tipoPlazo === 'inicio' ? 'Inicio en ' : '') + s.plazoDias + ' días hábiles'; }
 
     // Catálogo de ejemplo con su versión (el que se carga la primera vez)
     function crearCatalogoDeEjemplo() {
@@ -125,25 +144,43 @@
     // Estados de una consulta confirmada
     const ESTADOS_REGISTRO = { confirmada: 'Confirmada', baja: 'Dada de baja' };
 
-    // Sectores (a qué se dedica el negocio). Lista cerrada.
-    const SECTORES = ['Gastronomía', 'Comercio', 'Salud y bienestar', 'Turismo',
+    // Rubros (a qué se dedica el emprendimiento). Lista cerrada.
+    const RUBROS = ['Gastronomía', 'Comercio', 'Salud y bienestar', 'Turismo',
                     'Servicios profesionales', 'Educación', 'Tecnología', 'Otro'];
 
-    // Cupos de los próximos 3 meses (de demostración).
-    // capacidad = consultas que el estudio puede tomar ese mes
-    // ocupados  = consultas ya comprometidas
-    // Los meses se calculan a partir de la fecha de hoy.
+    // Cupos: el mes actual y los dos siguientes (de ejemplo, según el briefing).
+    // capacidad = proyectos nuevos que el estudio toma ese mes
+    // ocupados  = consultas ya confirmadas para ese mes
+    const CAPACIDAD_MES_NUEVO = 4;
+    const MESES_VISIBLES = 3;
+    // «2026-12» a partir de una fecha (con desplazamiento de meses)
+    function claveMes(fecha, mas = 0) {
+      const f = new Date(fecha.getFullYear(), fecha.getMonth() + mas, 1);
+      return f.getFullYear() + '-' + String(f.getMonth() + 1).padStart(2, '0');
+    }
     function crearCuposDeEjemplo(hoy = new Date()) {
       const ejemplo = [
-        { capacidad: 4, ocupados: 3 }, // mes 1 -> queda 1: «Último cupo»
-        { capacidad: 4, ocupados: 1 }, // mes 2 -> quedan 3
-        { capacidad: 4, ocupados: 0 }, // mes 3 -> quedan 4
+        { capacidad: 4, ocupados: 3 }, // mes actual    -> queda 1: «Último cupo»
+        { capacidad: 4, ocupados: 1 }, // mes siguiente -> quedan 3: «Con cupo»
+        { capacidad: 4, ocupados: 0 }, // el otro       -> quedan 4: «Con cupo»
       ];
-      return ejemplo.map((c, i) => {
-        const fecha = new Date(hoy.getFullYear(), hoy.getMonth() + 1 + i, 1);
-        const mes = fecha.getFullYear() + '-' + String(fecha.getMonth() + 1).padStart(2, '0');
-        return { mes, ...c };
-      });
+      return ejemplo.map((c, i) => ({ mes: claveMes(hoy, i), ...c }));
+    }
+    // Cuando pasa un mes: sale de la lista y entra uno nuevo con 4 cupos.
+    // Devuelve la MISMA lista si no hay nada que cambiar.
+    function renovarMeses(cupos, hoy = new Date()) {
+      const actual = claveMes(hoy);
+      let lista = cupos.filter((c) => c.mes >= actual);
+      const cambio = lista.length !== cupos.length;
+      let agregados = false;
+      while (lista.length < MESES_VISIBLES) {
+        const ultimo = lista.length ? lista[lista.length - 1].mes : null;
+        const [a, m] = (ultimo || actual).split('-').map(Number);
+        const siguiente = ultimo ? claveMes(new Date(a, m - 1, 1), 1) : actual;
+        lista = [...lista, { mes: siguiente, capacidad: CAPACIDAD_MES_NUEVO, ocupados: 0 }];
+        agregados = true;
+      }
+      return cambio || agregados ? lista : cupos;
     }
 
     /* =========================================================
@@ -166,7 +203,14 @@
       const libres = cuposLibres(c);
       if (libres === 0) return 'Completo';
       if (libres === 1) return 'Último cupo';
-      return 'Quedan ' + libres + ' cupos';
+      return 'Con cupo';
+    }
+    // Frase de apoyo: «Quedan 3 cupos en marzo»
+    function fraseCupos(c) {
+      const libres = cuposLibres(c);
+      const mes = nombreMes(c.mes).split(' ')[0].toLowerCase();
+      if (libres === 0) return 'Sin cupos en ' + mes;
+      return (libres === 1 ? 'Queda 1 cupo' : 'Quedan ' + libres + ' cupos') + ' en ' + mes;
     }
 
     // Reglas de los datos de la consulta. Devuelve los errores encontrados.
@@ -175,17 +219,17 @@
     function validarDatosConsulta(datos, cupos) {
       const errores = {};
       const nombre = (datos.nombre || '').trim();
-      if (!nombre) errores.nombre = 'Escribe el nombre de tu emprendimiento.';
+      if (!nombre) errores.nombre = 'Escribí el nombre de tu emprendimiento.';
       else if (nombre.length < LIMITES.nombreMin) errores.nombre = 'El nombre debe tener al menos 3 caracteres.';
       else if (nombre.length > LIMITES.nombreMax) errores.nombre = 'El nombre puede tener como máximo 60 caracteres.';
 
-      if (!datos.sector) errores.sector = 'Elige el sector de tu negocio.';
-      else if (!SECTORES.includes(datos.sector)) errores.sector = 'Elige un sector de la lista.';
+      if (!datos.rubro) errores.rubro = 'Elegí el rubro de tu emprendimiento.';
+      else if (!RUBROS.includes(datos.rubro)) errores.rubro = 'Elegí un rubro de la lista.';
 
       const cupo = cupos.find((c) => c.mes === datos.mes);
-      if (!datos.mes) errores.mes = 'Elige el mes en que quieres empezar.';
-      else if (!cupo) errores.mes = 'Ese mes ya no está disponible. Elige otro.';
-      else if (cuposLibres(cupo) === 0) errores.mes = 'Ese mes está completo. Elige otro.';
+      if (!datos.mes) errores.mes = 'Elegí el mes en que querés empezar.';
+      else if (!cupo) errores.mes = 'Ese mes ya no está disponible. Elegí otro.';
+      else if (cuposLibres(cupo) === 0) errores.mes = 'Ese mes está completo. Elegí otro.';
 
       if ((datos.comentario || '').length > LIMITES.comentarioMax) errores.comentario = 'El comentario puede tener como máximo 400 caracteres.';
       return errores;
@@ -201,7 +245,7 @@
        Se valida al proponer y OTRA VEZ al aprobar (algo pudo cambiar mientras tanto).
        ========================================================= */
     const LIMITES_CONFIG = { precioMax: 100000000, plazoMax: 365, capacidadMax: 50, incluyeMax: 6 };
-    const ICONO_POR_AREA = { branding: 'estrella', web: 'pagina', marketing: 'megafono', grafico: 'tarjeta', ilustracion: 'imagen' };
+    const ICONO_POR_AREA = { branding: 'estrella', web: 'pagina', marketing: 'megafono', grafico: 'afiche', ilustracion: 'imagen' };
 
     // Id estable para un servicio nuevo, a partir del nombre: «Podcast de marca» -> «srv-podcast-de-marca».
     // Si ya existe (en el catálogo o en una propuesta de alta pendiente), se añade -2, -3…
@@ -232,11 +276,11 @@
           const c = cambio.campos || {};
           const claves = Object.keys(c);
           if (claves.length === 0) return 'No hay ningún cambio.';
-          if (claves.some((k) => !['nombre', 'precioDesde', 'plazoDias', 'incluye'].includes(k))) return 'Solo se pueden cambiar nombre, precio, plazo y qué incluye.';
+          if (claves.some((k) => !['nombre', 'precioDesde', 'plazoDias', 'incluye'].includes(k))) return 'Solo se pueden cambiar nombre, precio, plazo y «Esto incluye».';
           if (c.nombre !== undefined && (typeof c.nombre !== 'string' || c.nombre.trim().length < 3 || c.nombre.trim().length > 60)) return 'El nombre debe tener entre 3 y 60 caracteres.';
           if (c.precioDesde !== undefined && (!Number.isInteger(c.precioDesde) || c.precioDesde < 1 || c.precioDesde > LIMITES_CONFIG.precioMax)) return 'El precio debe ser un número entero de pesos, mayor que 0.';
           if (c.plazoDias !== undefined && (!Number.isInteger(c.plazoDias) || c.plazoDias < 1 || c.plazoDias > LIMITES_CONFIG.plazoMax)) return 'El plazo debe ser de 1 a 365 días hábiles.';
-          if (c.incluye !== undefined && (!Array.isArray(c.incluye) || c.incluye.length < 1 || c.incluye.length > LIMITES_CONFIG.incluyeMax || c.incluye.some((x) => typeof x !== 'string' || !x.trim()))) return '«Qué incluye» debe tener entre 1 y 6 líneas con texto.';
+          if (c.incluye !== undefined && (!Array.isArray(c.incluye) || c.incluye.length < 1 || c.incluye.length > LIMITES_CONFIG.incluyeMax || c.incluye.some((x) => typeof x !== 'string' || !x.trim()))) return '«Esto incluye» debe tener entre 1 y 6 líneas con texto.';
           const igual = claves.every((k) => JSON.stringify(k === 'nombre' ? c[k].trim() : c[k]) === JSON.stringify(servicio[k]));
           if (igual) return 'Los valores propuestos son iguales a los actuales.';
           return null;
@@ -255,17 +299,17 @@
           if (estado.catalogo.servicios.some((s) => s.id === n.id)) return 'Ya existe un servicio con el id ' + n.id + '.';
           if (typeof n.nombre !== 'string' || n.nombre.trim().length < 3 || n.nombre.trim().length > 60) return 'El nombre debe tener entre 3 y 60 caracteres.';
           if (estado.catalogo.servicios.some((s) => normalizar(s.nombre) === normalizar(n.nombre.trim()))) return 'Ya hay un servicio llamado «' + n.nombre.trim() + '».';
-          if (!AREAS.some((a) => a.id === n.area)) return 'Elige un área válida.';
+          if (!AREAS.some((a) => a.id === n.area)) return 'Elegí un área válida.';
           if (!Number.isInteger(n.precioDesde) || n.precioDesde < 1 || n.precioDesde > LIMITES_CONFIG.precioMax) return 'El precio debe ser un número entero de pesos, mayor que 0.';
           if (!Number.isInteger(n.plazoDias) || n.plazoDias < 1 || n.plazoDias > LIMITES_CONFIG.plazoMax) return 'El plazo debe ser de 1 a 365 días hábiles.';
-          if (!Array.isArray(n.incluye) || n.incluye.length < 1 || n.incluye.length > LIMITES_CONFIG.incluyeMax || n.incluye.some((x) => typeof x !== 'string' || !x.trim())) return '«Qué incluye» debe tener entre 1 y 6 líneas con texto.';
+          if (!Array.isArray(n.incluye) || n.incluye.length < 1 || n.incluye.length > LIMITES_CONFIG.incluyeMax || n.incluye.some((x) => typeof x !== 'string' || !x.trim())) return '«Esto incluye» debe tener entre 1 y 6 líneas con texto.';
           return null;
         }
         case 'BORRAR_SERVICIO': {
           if (!servicio) return 'Ese servicio no existe.';
           const usos = usosDeServicio(estado, servicio.id);
-          if (usos > 0) return '«' + servicio.nombre + '» ya aparece en ' + usos + (usos === 1 ? ' consulta' : ' consultas') + ', así que no se puede borrar. Puedes desactivarlo: deja de verse en el catálogo y las consultas lo conservan.';
-          if (enConsultaEnCurso(estado, servicio.id)) return '«' + servicio.nombre + '» está en una consulta que se está armando, así que no se puede borrar. Puedes desactivarlo.';
+          if (usos > 0) return '«' + servicio.nombre + '» ya aparece en ' + usos + (usos === 1 ? ' consulta' : ' consultas') + ', así que no se puede borrar. Podés desactivarlo: deja de verse en el catálogo y las consultas lo conservan.';
+          if (enConsultaEnCurso(estado, servicio.id)) return '«' + servicio.nombre + '» está en una consulta que se está armando, así que no se puede borrar. Podés desactivarlo.';
           return null;
         }
         case 'CAMBIAR_CAPACIDAD': {
@@ -318,7 +362,7 @@
           if (c.nombre !== undefined) lineas.push('Nombre de «' + nombre + '»: ' + nombre + ' → ' + c.nombre.trim());
           if (c.precioDesde !== undefined) lineas.push('Precio de «' + nombre + '»: ' + formatoCLP(s ? s.precioDesde : 0) + ' → ' + formatoCLP(c.precioDesde));
           if (c.plazoDias !== undefined) lineas.push('Plazo de «' + nombre + '»: ' + (s ? s.plazoDias : '?') + ' → ' + c.plazoDias + ' días hábiles');
-          if (c.incluye !== undefined) lineas.push('Qué incluye «' + nombre + '»: ' + c.incluye.map((x) => x.trim()).join(' · '));
+          if (c.incluye !== undefined) lineas.push('Esto incluye «' + nombre + '»: ' + c.incluye.map((x) => x.trim()).join(' · '));
           return lineas;
         }
         case 'DESACTIVAR_SERVICIO': return ['Desactivar «' + nombre + '» (deja de verse en el catálogo; las consultas que ya lo tienen lo conservan)'];
@@ -367,7 +411,7 @@
 
       function siguienteCodigo(registros) {
         const mayor = registros.reduce((m, r) => Math.max(m, Number(String(r.codigo).split('-')[1]) || 0), 0);
-        return 'SDB-' + String(mayor + 1).padStart(3, '0');
+        return 'TXE-' + String(mayor + 1).padStart(3, '0');
       }
 
       // Reglas de cada tipo de comando
@@ -414,7 +458,7 @@
           if (ids.length === 0) return fallo('CONSULTA_VACIA', 'Tu consulta no tiene servicios.');
           const servicios = ids.map((id) => buscarServicio(estado, id));
           if (servicios.some((s) => !s || s.activo === false)) {
-            return fallo('SERVICIO_NO_DISPONIBLE', 'Uno de los servicios de tu consulta ya no está disponible. Quítalo para continuar.');
+            return fallo('SERVICIO_NO_DISPONIBLE', 'Uno de los servicios de tu consulta ya no está disponible. Quitalo para continuar.');
           }
           const preciosVistos = {};
           servicios.forEach((s) => { preciosVistos[s.id] = s.precioDesde; });
@@ -431,15 +475,15 @@
           const r = estado.registros[i];
           if (r.estado !== 'confirmada') return fallo('REGISTRO_NO_EDITABLE', 'Solo se pueden corregir consultas confirmadas (esta está «' + (ESTADOS_REGISTRO[r.estado] || r.estado) + '»).');
           if ((r.revision || 1) !== datos.revision) {
-            return fallo('REVISION_DESACTUALIZADA', 'Esta consulta cambió mientras la editabas. Cierra el formulario y vuelve a abrirlo para ver la versión actual.');
+            return fallo('REVISION_DESACTUALIZADA', 'Esta consulta cambió mientras la editabas. Cerrá el formulario y volvé a abrirlo para ver la versión actual.');
           }
           const motivo = String(datos.motivo || '').trim();
-          if (motivo.length < 5) return fallo('MOTIVO_OBLIGATORIO', 'Escribe el motivo de la corrección (mínimo 5 caracteres).', { motivo: 'Escribe el motivo (mínimo 5 caracteres).' });
+          if (motivo.length < 5) return fallo('MOTIVO_OBLIGATORIO', 'Escribí el motivo de la corrección (mínimo 5 caracteres).', { motivo: 'Escribí el motivo (mínimo 5 caracteres).' });
 
           // Valores nuevos (solo campos permitidos)
-          const permitidos = ['nombre', 'sector', 'mes', 'comentario'];
+          const permitidos = ['nombre', 'rubro', 'mes', 'comentario'];
           const nuevos = { ...r.datos };
-          permitidos.forEach((c) => { if (datos.cambios && datos.cambios[c] !== undefined) nuevos[c] = c === 'sector' || c === 'mes' ? datos.cambios[c] : String(datos.cambios[c]).trim(); });
+          permitidos.forEach((c) => { if (datos.cambios && datos.cambios[c] !== undefined) nuevos[c] = c === 'rubro' || c === 'mes' ? datos.cambios[c] : String(datos.cambios[c]).trim(); });
           const cambios = {};
           permitidos.forEach((c) => { if ((nuevos[c] || '') !== (r.datos[c] || '')) cambios[c] = { antes: r.datos[c] || '', despues: nuevos[c] || '' }; });
           if (Object.keys(cambios).length === 0) return fallo('SIN_CAMBIOS', 'No hay ningún cambio que guardar.');
@@ -481,10 +525,10 @@
           const r = estado.registros[i];
           if (r.estado === 'baja') return fallo('YA_DADA_DE_BAJA', 'Esta consulta ya estaba dada de baja.');
           if ((r.revision || 1) !== datos.revision) {
-            return fallo('REVISION_DESACTUALIZADA', 'Esta consulta cambió mientras la revisabas. Vuelve a abrirla para ver la versión actual.');
+            return fallo('REVISION_DESACTUALIZADA', 'Esta consulta cambió mientras la revisabas. Volvé a abrirla para ver la versión actual.');
           }
           const motivo = String(datos.motivo || '').trim();
-          if (motivo.length < 5) return fallo('MOTIVO_OBLIGATORIO', 'Escribe el motivo de la baja (mínimo 5 caracteres).', { motivo: 'Escribe el motivo (mínimo 5 caracteres).' });
+          if (motivo.length < 5) return fallo('MOTIVO_OBLIGATORIO', 'Escribí el motivo de la baja (mínimo 5 caracteres).', { motivo: 'Escribí el motivo (mínimo 5 caracteres).' });
           const ahora = reloj.ahora();
           const registro = {
             ...r, estado: 'baja', fechaBaja: ahora, motivoBaja: motivo, bajaPor: datos.actor,
@@ -521,7 +565,7 @@
           if (prop.estado !== 'pendiente') return fallo('PROPUESTA_RESUELTA', 'Esa propuesta ya fue ' + (prop.estado === 'aprobada' ? 'aprobada' : 'rechazada') + '.');
           if (prop.creadaPor === datos.actor) return fallo('AUTOAPROBACION', 'Quien crea una propuesta no puede aprobarla.');
           const motivo = validarCambio(estado, prop.cambio);
-          if (motivo) return fallo('CAMBIO_YA_NO_VALIDO', 'No se puede aprobar: ' + motivo + ' La propuesta sigue pendiente; puedes rechazarla.');
+          if (motivo) return fallo('CAMBIO_YA_NO_VALIDO', 'No se puede aprobar: ' + motivo + ' La propuesta sigue pendiente; podés rechazarla.');
           const ahora = reloj.ahora();
           const aplicado = aplicarCambio(estado, prop.cambio);
           const propuestas = lista.slice();
@@ -537,7 +581,7 @@
           const prop = lista[i];
           if (prop.estado !== 'pendiente') return fallo('PROPUESTA_RESUELTA', 'Esa propuesta ya fue resuelta.');
           const motivo = String(datos.motivo || '').trim();
-          if (motivo.length < 5) return fallo('MOTIVO_OBLIGATORIO', 'Escribe el motivo del rechazo (mínimo 5 caracteres).');
+          if (motivo.length < 5) return fallo('MOTIVO_OBLIGATORIO', 'Escribí el motivo del rechazo (mínimo 5 caracteres).');
           const propuestas = lista.slice();
           propuestas[i] = { ...prop, estado: 'rechazada', resueltaPor: datos.actor, fechaResolucion: reloj.ahora(), motivoRechazo: motivo };
           return { estado: { ...estado, propuestas }, resultado: { propuestaId: prop.id } };
@@ -546,25 +590,26 @@
         // Confirmar la consulta: todo o nada
         CONFIRMAR_CONSULTA(estado, datos, reloj) {
           const { ids, versionCatalogo } = estado.consulta;
-          if (ids.length === 0) return fallo('CONSULTA_VACIA', 'Tu consulta no tiene servicios. Suma al menos uno.');
+          if (ids.length === 0) return fallo('CONSULTA_VACIA', 'Tu consulta no tiene servicios. Sumá al menos uno.');
           // Revisión: la consulta debe estar revisada con la versión actual del catálogo
           if (versionCatalogo !== estado.catalogo.version || datos.versionCatalogoRevisada !== estado.catalogo.version) {
-            return fallo('REVISION_DESACTUALIZADA', 'El catálogo cambió desde que armaste tu consulta. Revisa los precios actualizados antes de confirmar.');
+            return fallo('REVISION_DESACTUALIZADA', 'El catálogo cambió desde que armaste tu consulta. Revisá los precios actualizados antes de confirmar.');
           }
           const servicios = ids.map((id) => buscarServicio(estado, id));
           if (servicios.some((s) => !s || s.activo === false)) {
-            return fallo('SERVICIO_NO_DISPONIBLE', 'Uno de los servicios de tu consulta ya no está disponible. Quítalo para continuar.');
+            return fallo('SERVICIO_NO_DISPONIBLE', 'Uno de los servicios de tu consulta ya no está disponible. Quitalo para continuar.');
           }
           const formulario = datos.formulario || {};
           const errores = validarDatosConsulta(formulario, estado.cupos);
           if (Object.keys(errores).length > 0) {
-            return fallo('DATOS_INVALIDOS', 'No pudimos confirmar tu consulta. Revisa los campos marcados en rojo.', errores);
+            return fallo('DATOS_INVALIDOS', 'No pudimos confirmar tu consulta. Revisá los campos marcados en rojo.', errores);
           }
 
           const ahora = reloj.ahora();
           const lineas = servicios.map((s) => ({
             servicioId: s.id, nombre: s.nombre, area: s.area,
             precioAplicado: s.precioDesde, plazoDias: s.plazoDias,
+            ...(s.unidad ? { unidad: s.unidad } : {}), ...(s.tipoPlazo ? { tipoPlazo: s.tipoPlazo } : {}),
             cantidad: 1, cantidadMaxima: 1, // cada servicio se puede pedir una sola vez
           }));
           const registro = {
@@ -576,7 +621,7 @@
             lineas,
             total: lineas.reduce((suma, l) => suma + l.precioAplicado * l.cantidad, 0),
             datos: {
-              nombre: formulario.nombre.trim(), sector: formulario.sector,
+              nombre: formulario.nombre.trim(), rubro: formulario.rubro,
               mes: formulario.mes, comentario: (formulario.comentario || '').trim(),
             },
             historial: [{ fecha: ahora, accion: 'Consulta confirmada' }],
@@ -606,7 +651,7 @@
         if (COMANDOS_INTERNOS.includes(comando.tipo)) {
           if (!buscarPersona(datos.actor)) return rechazo('SIN_IDENTIFICAR', 'Esta acción necesita indicar quién la realiza.');
           if (!puede(datos.actor, comando.tipo)) {
-            return rechazo('SIN_PERMISO', 'Como ' + nombreConRol(datos.actor) + ' no tienes permiso para esta acción. No se hizo ningún cambio.');
+            return rechazo('SIN_PERMISO', 'Como ' + nombreConRol(datos.actor) + ' no tenés permiso para esta acción. No se hizo ningún cambio.');
           }
         }
         const h = huella(comando.tipo, datos);
@@ -636,48 +681,74 @@
        GUARDADO EN EL NAVEGADOR (localStorage)
        Todo se guarda bajo una sola clave propia de esta app.
        ========================================================= */
-    const CLAVE_GUARDADO = 'serena-design-catalogo';
+    const CLAVE_GUARDADO = 'txerrera-catalogo';
     const VERSION_DATOS = 2; // versión del formato de lo guardado
 
-    const almacen = {
-      // ¿El navegador deja guardar? Se prueba con una clave temporal propia.
-      disponible() {
-        try {
-          const prueba = CLAVE_GUARDADO + ':prueba';
-          window.localStorage.setItem(prueba, '1');
-          window.localStorage.removeItem(prueba);
-          return true;
-        } catch (e) { return false; }
-      },
-      // Lee lo guardado TAL CUAL, sin convertir nada.
-      // Devuelve { estado: 'vacio' | 'bloqueado' | 'danado' | 'v1' | 'v2', datos, texto }
-      leer() {
-        let texto;
-        try { texto = window.localStorage.getItem(CLAVE_GUARDADO); }
-        catch (e) { return { estado: 'bloqueado' }; }
-        if (texto === null) return { estado: 'vacio' };
-        let datos;
-        try { datos = JSON.parse(texto); } catch (e) { return { estado: 'danado', texto }; }
-        if (datos && datos.version === 1) return { estado: 'v1', datos, texto };
-        if (datos && datos.version === 2) return { estado: 'v2', datos, texto };
-        return { estado: 'danado', texto };
-      },
-      // Guarda una copia de seguridad del texto original (clave aparte, propia de la app)
-      guardarCopia(texto, version) {
-        try { window.localStorage.setItem(CLAVE_GUARDADO + ':copia-v' + version, texto); return true; }
-        catch (e) { return false; }
-      },
-      // SOLO PARA LA DEMO: si es true, el próximo guardado de una acción falla a propósito (una vez)
-      simularFallo: false,
-      // Guarda todo. Devuelve true si salió bien.
-      guardar(datos, { esAccion = false } = {}) {
-        if (esAccion && this.simularFallo) { this.simularFallo = false; return false; }
-        try {
-          window.localStorage.setItem(CLAVE_GUARDADO, JSON.stringify({ ...datos, version: VERSION_DATOS }));
-          return true;
-        } catch (e) { return false; }
-      },
-    };
+    // El almacén recibe de dónde guardar (el localStorage real o uno de prueba en memoria).
+    // Así las pruebas automáticas nunca tocan los datos reales.
+    function crearAlmacen(obtenerStorage) {
+      return {
+        // ¿Se puede guardar? Se prueba con una clave temporal propia.
+        disponible() {
+          try {
+            const st = obtenerStorage();
+            const prueba = CLAVE_GUARDADO + ':prueba';
+            st.setItem(prueba, '1');
+            st.removeItem(prueba);
+            return true;
+          } catch (e) { return false; }
+        },
+        // Lee lo guardado TAL CUAL, sin convertir nada.
+        // Devuelve { estado: 'vacio' | 'bloqueado' | 'danado' | 'v1' | 'v2', datos, texto }
+        leer() {
+          let texto;
+          try { texto = obtenerStorage().getItem(CLAVE_GUARDADO); }
+          catch (e) { return { estado: 'bloqueado' }; }
+          if (texto === null) return { estado: 'vacio' };
+          let datos;
+          try { datos = JSON.parse(texto); } catch (e) { return { estado: 'danado', texto }; }
+          if (datos && datos.version === 1) return { estado: 'v1', datos, texto };
+          if (datos && datos.version === 2) return { estado: 'v2', datos, texto };
+          return { estado: 'danado', texto };
+        },
+        // Guarda una copia de seguridad del texto original (clave aparte, propia de la app)
+        guardarCopia(texto, version) {
+          try { obtenerStorage().setItem(CLAVE_GUARDADO + ':copia-v' + version, texto); return true; }
+          catch (e) { return false; }
+        },
+        // SOLO PARA LA DEMO: si es true, el próximo guardado de una acción falla a propósito (una vez)
+        simularFallo: false,
+        // Guarda todo. Devuelve true si salió bien.
+        guardar(datos, { esAccion = false } = {}) {
+          if (esAccion && this.simularFallo) { this.simularFallo = false; return false; }
+          try {
+            obtenerStorage().setItem(CLAVE_GUARDADO, JSON.stringify({ ...datos, version: VERSION_DATOS }));
+            return true;
+          } catch (e) { return false; }
+        },
+      };
+    }
+    const almacen = crearAlmacen(() => window.localStorage);
+
+    // Regla «primero guardar, después mostrar», sin pantallas (la usan la app y las pruebas).
+    // Devuelve la respuesta del motor; si el guardado falla, un rechazo con el estado ANTERIOR.
+    function ejecutarYGuardar({ estado, formulario, comando, alm, puedeGuardar, reloj }) {
+      const sinCambios = (codigo, mensaje) => ({ ok: false, estado, error: { codigo, mensaje, campos: {} } });
+      if (!puedeGuardar && comando.tipo === 'CONFIRMAR_CONSULTA') {
+        return sinCambios('SIN_GUARDADO', 'No podemos confirmar tu consulta porque este navegador no permite guardar datos (o los datos guardados están dañados). Tu consulta sigue acá; probá en otra ventana que no sea privada.');
+      }
+      const respuesta = Motor.ejecutar(estado, comando, reloj);
+      if (!respuesta.ok || respuesta.estado === estado) return respuesta; // rechazado o sin cambios
+      if (puedeGuardar) {
+        const formularioAGuardar = comando.tipo === 'CONFIRMAR_CONSULTA' ? FORMULARIO_VACIO : formulario;
+        if (!alm.guardar({ ...respuesta.estado, formulario: formularioAGuardar }, { esAccion: true })) {
+          return sinCambios('GUARDADO_FALLIDO', comando.tipo === 'CONFIRMAR_CONSULTA'
+            ? 'No pudimos guardar tu consulta en el navegador, así que no se confirmó ni se reservó ningún cupo. Tus datos siguen acá: intentalo de nuevo.'
+            : 'No pudimos guardar el cambio en el navegador, así que no se aplicó. Todo sigue como antes: intentalo de nuevo.');
+        }
+      }
+      return respuesta;
+    }
 
     /* ---------------------------------------------------------
        COMPROBACIÓN DE DATOS GUARDADOS (formato versión 2)
@@ -724,7 +795,7 @@
           const n = 'Consulta ' + (i + 1);
           if (!r || !esTexto(r.id)) { p.push(n + ': falta el id.'); return; }
           if (ids.has(r.id)) p.push('Id de consulta repetido: ' + r.id + '.'); else ids.add(r.id);
-          if (!/^SDB-\d{3,}$/.test(r.codigo || '')) p.push(n + ': código no válido.');
+          if (!/^TXE-\d{3,}$/.test(r.codigo || '')) p.push(n + ': código no válido.');
           else if (codigos.has(r.codigo)) p.push('Código repetido: ' + r.codigo + '.'); else codigos.add(r.codigo);
           if (!Array.isArray(r.lineas) || r.lineas.length === 0) p.push(n + ': no tiene servicios.');
           else {
@@ -819,7 +890,7 @@
     }
 
     // Estado inicial: lo guardado o, si no hay nada, los datos de ejemplo
-    const FORMULARIO_VACIO = { nombre: '', sector: '', mes: '', comentario: '' };
+    const FORMULARIO_VACIO = { nombre: '', rubro: '', mes: '', comentario: '' };
     // Estado de ejemplo: lo que maneja el motor
     function estadoDeEjemplo() {
       return {
@@ -831,10 +902,10 @@
         propuestas: [],
       };
     }
-    function cargarInicio() {
-      const ejemplo = { estado: estadoDeEjemplo(), formulario: { ...FORMULARIO_VACIO } };
-      if (!almacen.disponible()) return { ...ejemplo, aviso: 'bloqueado', puedeGuardar: false };
-      const leido = almacen.leer();
+    function cargarInicio(alm = almacen, hoy = new Date()) {
+      const ejemplo = { estado: { ...estadoDeEjemplo(), cupos: crearCuposDeEjemplo(hoy) }, formulario: { ...FORMULARIO_VACIO } };
+      if (!alm.disponible()) return { ...ejemplo, aviso: 'bloqueado', puedeGuardar: false };
+      const leido = alm.leer();
       const desde = (d, aviso, puedeGuardar) => ({
         estado: { catalogo: d.catalogo, cupos: d.cupos, registros: d.registros,
                   consulta: { preciosVistos: {}, ...d.consulta }, comandos: d.comandos, propuestas: d.propuestas || [] },
@@ -842,11 +913,13 @@
         aviso, puedeGuardar,
       });
 
-      // Formato actual: se comprueba antes de usarlo
+      // Formato actual: se comprueba antes de usarlo y se renuevan los meses si cambió el mes
       if (leido.estado === 'v2') {
-        return validarDatosGuardados(leido.datos).length === 0
-          ? desde(leido.datos, null, true)
-          : { ...ejemplo, aviso: 'danado', puedeGuardar: false };
+        if (validarDatosGuardados(leido.datos).length > 0) return { ...ejemplo, aviso: 'danado', puedeGuardar: false };
+        const cupos = renovarMeses(leido.datos.cupos, hoy);
+        if (cupos === leido.datos.cupos) return desde(leido.datos, null, true);
+        const renovados = { ...leido.datos, cupos };
+        return desde(renovados, alm.guardar(renovados) ? null : 'fallo', true);
       }
 
       // Formato antiguo: convertir, comprobar, copia de seguridad y solo entonces guardar
@@ -857,18 +930,18 @@
           // No se toca lo original
           return { ...ejemplo, aviso: 'migracionFallida', puedeGuardar: false };
         }
-        if (!almacen.guardarCopia(leido.texto, 1)) {
+        if (!alm.guardarCopia(leido.texto, 1)) {
           // Sin copia no se sobrescribe: se usan los datos convertidos solo en pantalla
           return desde(nuevos, 'migracionSinCopia', false);
         }
-        if (!almacen.guardar(nuevos)) return desde(nuevos, 'migracionSinCopia', false);
+        if (!alm.guardar(nuevos)) return desde(nuevos, 'migracionSinCopia', false);
         return desde(nuevos, 'migrado', true);
       }
 
       if (leido.estado === 'danado') return { ...ejemplo, aviso: 'danado', puedeGuardar: false };
       if (leido.estado === 'bloqueado') return { ...ejemplo, aviso: 'bloqueado', puedeGuardar: false };
       // Primera vez: se guardan ya los datos de ejemplo, para que se vean desde el primer momento
-      const guardado = almacen.guardar({ ...ejemplo.estado, formulario: ejemplo.formulario });
+      const guardado = alm.guardar({ ...ejemplo.estado, formulario: ejemplo.formulario });
       return { ...ejemplo, aviso: guardado ? null : 'fallo', puedeGuardar: true };
     }
 
@@ -876,17 +949,17 @@
     function AvisoGuardado({ tipo, alCerrar }) {
       if (!tipo) return null;
       const textos = {
-        bloqueado: 'Tu navegador no permite guardar datos en esta página (por ejemplo, en modo privado o con el almacenamiento bloqueado). Puedes usarla, pero lo que hagas se perderá al recargar.',
-        danado: 'Los datos guardados de esta página están dañados y no se pudieron leer. Para no perderlos, no los hemos tocado: estás viendo los datos de ejemplo y los cambios no se guardarán.',
+        bloqueado: 'Tu navegador no permite guardar datos en esta página (por ejemplo, en modo privado o con el almacenamiento bloqueado). Podés usarla, pero lo que hagas se va a perder al recargar.',
+        danado: 'Los datos guardados de esta página están dañados y no se pudieron leer. Para no perderlos, no los tocamos: estás viendo los datos de ejemplo y los cambios no se van a guardar.',
         fallo: 'No pudimos guardar lo que estás escribiendo en tu navegador. Sigue en pantalla, pero podría perderse al recargar.',
-        falloAccion: 'No pudimos guardar en tu navegador, así que no se hizo ningún cambio. Lo que ves sigue como antes: inténtalo de nuevo.',
+        falloAccion: 'No pudimos guardar en tu navegador, así que no se hizo ningún cambio. Lo que ves sigue como antes: intentalo de nuevo.',
         migrado: 'Actualizamos tus datos guardados al formato nuevo. Se conservan tus consultas y códigos, y guardamos una copia del formato anterior por seguridad.',
-        migracionFallida: 'Encontramos datos guardados en un formato anterior que no se pudieron convertir sin errores. Para no perderlos, no los hemos tocado: estás viendo los datos de ejemplo y los cambios no se guardarán.',
-        migracionSinCopia: 'Encontramos datos en un formato anterior, pero no pudimos guardar una copia de seguridad. Para no arriesgarlos, no los hemos reemplazado: los ves convertidos en pantalla, pero los cambios no se guardarán.',
+        migracionFallida: 'Encontramos datos guardados en un formato anterior que no se pudieron convertir sin errores. Para no perderlos, no los tocamos: estás viendo los datos de ejemplo y los cambios no se van a guardar.',
+        migracionSinCopia: 'Encontramos datos en un formato anterior, pero no pudimos guardar una copia de seguridad. Para no arriesgarlos, no los reemplazamos: los ves convertidos en pantalla, pero los cambios no se van a guardar.',
       };
       return (
         <div role={tipo === 'migrado' ? 'status' : 'alert'}
-             className={'fixed top-16 inset-x-0 z-10 text-tinta border-b-2 border-tinta ' + (tipo === 'migrado' ? 'bg-white' : 'bg-yellow-300')}>
+             className={'fixed top-16 inset-x-0 z-10 text-tinta border-b-2 border-tinta ' + (tipo === 'migrado' ? 'bg-white' : 'bg-mostaza')}>
           <div className="max-w-7xl mx-auto px-4 sm:px-8 py-3 flex items-start gap-3">
             <p className="flex-1 text-sm font-medium">{tipo === 'migrado' ? 'ℹ' : '⚠'} {textos[tipo]}</p>
             {alCerrar && (
@@ -914,6 +987,8 @@
         libro:    <><path d="M2 5h7a3 3 0 0 1 3 3v12a2 2 0 0 0-2-2H2z"/><path d="M22 5h-7a3 3 0 0 0-3 3v12a2 2 0 0 1 2-2h8z"/></>,
         imagen:   <><rect x="3" y="3" width="18" height="18"/><circle cx="9" cy="9" r="2"/><path d="M21 16l-5-5-9 9"/></>,
         carita:   <><circle cx="12" cy="12" r="9"/><path d="M8 14a5 5 0 0 0 8 0"/><path d="M9 9.5h.01"/><path d="M15 9.5h.01"/></>,
+        afiche:   <><rect x="5" y="2" width="14" height="20"/><path d="M8 7h8"/><path d="M8 11h8"/><circle cx="12" cy="16" r="2"/></>,
+        cuadricula: <><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></>,
       };
       return (
         <svg viewBox="0 0 24 24" className="w-7 h-7" fill="none" stroke="currentColor"
@@ -930,15 +1005,15 @@
     // Barra superior fija
     function BarraSuperior({ cantidad, vista, irA }) {
       return (
-        <header className="fixed top-0 inset-x-0 z-20 bg-papel/95 backdrop-blur border-b border-tinta">
+        <header className="fixed top-0 inset-x-0 z-20 bg-blanco/95 backdrop-blur border-b border-tinta/15">
           <div className="max-w-7xl mx-auto px-4 sm:px-8 h-16 flex items-center justify-between gap-3">
-            <a href="#inicio" onClick={() => irA('catalogo')} className="font-titulo font-bold leading-none" aria-label="Serena Design & Branding, inicio">
-              <span className="block text-xl tracking-tight">SERENA<span className="text-acento">/</span></span>
-              <span className="block mt-1 text-[10px] sm:text-xs uppercase tracking-[0.18em]">Design &amp; Branding</span>
+            <a href="#inicio" onClick={() => irA('catalogo')} className="font-titulo font-bold leading-none" aria-label="Txerrera Estudio Creativo, inicio">
+              <span className="block text-xl tracking-tight">TXERRERA<span className="text-acento">/</span></span>
+              <span className="block mt-1 text-[10px] sm:text-xs uppercase tracking-[0.18em]">Estudio creativo</span>
             </a>
             <nav className="flex items-center gap-1 sm:gap-6 text-sm font-medium">
               <button type="button" onClick={() => irA('catalogo', 'catalogo')}
-                      className={'px-2 min-h-[44px] flex items-center whitespace-nowrap hover:text-acento ' + (vista === 'catalogo' ? 'underline underline-offset-8 decoration-2 decoration-acento' : '')}>
+                      className={'px-2 min-h-[44px] flex items-center whitespace-nowrap hover:text-acento-texto ' + (vista === 'catalogo' ? 'underline underline-offset-8 decoration-2 decoration-acento' : '')}>
                 Catálogo
               </button>
               <button type="button" onClick={() => irA('consulta')}
@@ -952,27 +1027,29 @@
       );
     }
 
-    // Presentación (bloque negro con tipografía grande)
+    // Presentación: mucho blanco, la marca en grande y el acento coral
     function Presentacion() {
       return (
-        <section id="inicio" className="bg-tinta text-papel pt-28 pb-16 sm:pt-36 sm:pb-24 px-4 sm:px-8">
+        <section id="inicio" className="pt-28 pb-12 sm:pt-36 sm:pb-20 px-4 sm:px-8">
           <div className="max-w-7xl mx-auto">
+            <p className="font-titulo text-xs sm:text-sm uppercase tracking-[0.25em] text-acento-texto">Estudio creativo · Chile</p>
             {/* La marca del estudio, protagonista */}
-            <h1 className="font-titulo font-bold uppercase leading-[0.85]">
-              <span className="block pb-[0.14em] tracking-tighter text-[23vw] lg:text-[15rem]">Serena<span className="text-acento">/</span></span>
-              <span className="block mt-3 tracking-[0.12em] text-acento text-[7.4vw] lg:text-[4.8rem]">Design &amp; Branding</span>
+            <h1 className="mt-4 font-titulo font-extrabold uppercase leading-[0.85]">
+              <span className="block pb-[0.12em] tracking-tighter text-[16.5vw] lg:text-[11.5rem]">Txerrera<span className="text-acento">/</span></span>
+              <span className="block mt-2 tracking-[0.1em] text-acento text-[8vw] lg:text-[5rem]">Estudio creativo</span>
             </h1>
-            <p className="mt-10 font-titulo font-bold tracking-tight leading-tight text-2xl sm:text-4xl max-w-3xl">
-              Marcas con carácter. Consultas sin vueltas.
-            </p>
-            <p className="mt-3 font-titulo text-xs sm:text-sm uppercase tracking-[0.25em] text-papel/60">Estudio de diseño en La Serena, Chile</p>
-            <div className="mt-10 grid gap-8 sm:grid-cols-2 sm:items-end">
-              <p className="text-base sm:text-lg text-papel/70 max-w-md">
-                Elige los servicios que necesitas, mira qué incluye cada uno y un total estimado al instante. Envíanos tu consulta completa de una sola vez.
-              </p>
+            <div className="mt-10 pt-8 border-t border-tinta/15 grid gap-8 sm:grid-cols-2 sm:items-end">
+              <div>
+                <p className="font-titulo font-bold tracking-tight leading-tight text-2xl sm:text-4xl max-w-xl">
+                  Marcas con carácter. Consultas sin vueltas.
+                </p>
+                <p className="mt-4 text-base sm:text-lg text-tinta/70 max-w-md">
+                  Elegí los servicios que necesitás, mirá qué incluye cada uno y un total estimado al instante. Envianos tu consulta completa de una sola vez.
+                </p>
+              </div>
               <div className="sm:text-right">
                 <a href="#catalogo"
-                   className="inline-flex items-center gap-3 min-h-[52px] px-7 bg-acento text-tinta font-titulo font-bold text-lg hover:bg-papel transition-colors">
+                   className="inline-flex items-center gap-3 min-h-[52px] px-7 bg-acento text-tinta font-titulo font-bold text-lg hover:bg-tinta hover:text-blanco transition-colors">
                   Ver servicios <span aria-hidden="true">↓</span>
                 </a>
               </div>
@@ -985,15 +1062,15 @@
     // Tarjeta de un servicio
     function TarjetaServicio({ servicio, enConsulta, alSumar }) {
       return (
-        <article className="group bg-papel border border-tinta p-5 sm:p-6 flex flex-col hover:bg-white transition-colors">
+        <article className="group bg-blanco border border-tinta/15 p-5 sm:p-6 flex flex-col hover:border-tinta transition-colors">
           <div className="flex items-start justify-between gap-4">
             <div className="text-acento"><Icono nombre={servicio.icono} /></div>
-            <p className="font-titulo text-xs uppercase tracking-widest text-tinta/60 text-right">{servicio.plazoDias} días hábiles</p>
+            <p className="font-titulo text-xs uppercase tracking-widest text-tinta/60 text-right">{textoPlazo(servicio)}</p>
           </div>
 
           <h3 className="mt-6 font-titulo font-bold text-2xl leading-tight tracking-tight">{servicio.nombre}</h3>
 
-          <p className="mt-5 text-xs font-semibold uppercase tracking-widest text-tinta/60">Qué incluye</p>
+          <p className="mt-5 text-xs font-semibold uppercase tracking-widest text-tinta/60">Esto incluye</p>
           <ul className="mt-2 space-y-1.5 text-sm">
             {servicio.incluye.map((item) => (
               <li key={item} className="flex gap-2"><span className="text-acento font-bold">+</span>{item}</li>
@@ -1001,18 +1078,20 @@
           </ul>
 
           <div className="mt-auto pt-6">
-            <div className="border-t border-tinta pt-4 flex items-baseline justify-between gap-3">
+            <div className="border-t border-tinta/15 pt-4 flex items-baseline justify-between gap-3">
               <span className="text-xs uppercase tracking-widest text-tinta/60">Desde</span>
-              <span className="font-titulo font-bold text-2xl tracking-tight">{formatoCLP(servicio.precioDesde)}</span>
+              <span className="font-titulo font-bold text-2xl tracking-tight text-right">
+                {formatoCLP(servicio.precioDesde)}{servicio.unidad && <span className="block text-xs font-medium text-tinta/60 tracking-normal">{servicio.unidad}</span>}
+              </span>
             </div>
             {enConsulta ? (
               <button key="en-consulta" type="button" disabled
-                      className="mt-4 w-full min-h-[48px] bg-acento text-tinta font-titulo font-bold cursor-default">
+                      className="mt-4 w-full min-h-[48px] bg-petroleo text-blanco font-titulo font-bold cursor-default">
                 ✓ En tu consulta
               </button>
             ) : (
               <button key="sumar" type="button" onClick={() => alSumar(servicio.id)}
-                      className="mt-4 w-full min-h-[48px] bg-tinta text-papel font-titulo font-bold hover:bg-acento hover:text-tinta transition-colors">
+                      className="mt-4 w-full min-h-[48px] bg-tinta text-blanco font-titulo font-bold hover:bg-acento hover:text-tinta transition-colors">
                 Sumar a mi consulta
               </button>
             )}
@@ -1025,14 +1104,14 @@
     function SeccionArea({ area, numero, servicios, idsEnConsulta, alSumar }) {
       const serviciosDelArea = servicios.filter((s) => s.area === area.id && s.activo !== false);
       return (
-        <section id={'area-' + area.id} className="py-12 sm:py-16 border-t border-tinta">
+        <section id={'area-' + area.id} className="mt-8 bg-blanco border-t-4 border-acento border-x border-b border-x-tinta/10 border-b-tinta/10 p-5 sm:p-8 lg:p-10">
           <div className="grid gap-6 lg:grid-cols-12">
             <div className="lg:col-span-4">
-              <p className="font-titulo font-bold text-acento text-lg">{dosCifras(numero)}</p>
+              <p className="font-titulo font-extrabold text-acento text-3xl">{dosCifras(numero)}</p>
               <h2 className="mt-1 font-titulo font-bold text-4xl sm:text-5xl tracking-tight leading-none">{area.nombre}</h2>
               <p className="mt-4 text-tinta/70 max-w-sm">{area.descripcion}</p>
             </div>
-            <div className="lg:col-span-8 grid gap-4 sm:grid-cols-2">
+            <div className="lg:col-span-8 grid gap-4 sm:grid-cols-2 [&>article]:bg-papel">
               {serviciosDelArea.map((s) => (
                 <TarjetaServicio key={s.id} servicio={s}
                                  enConsulta={idsEnConsulta.includes(s.id)} alSumar={alSumar} />
@@ -1048,7 +1127,7 @@
       return (
         <main id="catalogo" className="px-4 sm:px-8 pt-12 pb-16">
           <div className="max-w-7xl mx-auto">
-            <h2 className="font-titulo text-sm uppercase tracking-[0.25em] mb-6">Catálogo de servicios</h2>
+            <h2 className="font-titulo font-bold text-sm uppercase tracking-[0.25em]">Catálogo de servicios</h2>
             {AREAS.map((a, i) => (
               <SeccionArea key={a.id} area={a} numero={i + 1} servicios={servicios} idsEnConsulta={idsEnConsulta} alSumar={alSumar} />
             ))}
@@ -1084,18 +1163,18 @@
             <Error campo="nombre" />
           </div>
 
-          {/* Sector */}
+          {/* Rubro */}
           <div className="mt-6">
-            <label htmlFor="campo-sector" className="font-medium">Sector *</label>
-            <select id="campo-sector" value={datos.sector}
-                    onChange={(e) => { cambiar('sector', e.target.value); marcarTocado('sector'); }}
-                    onBlur={() => marcarTocado('sector')}
-                    aria-invalid={!!ver('sector')} aria-describedby={ver('sector') ? 'error-sector' : undefined}
-                    className={claseCampo('sector')}>
-              <option value="">Elige una opción</option>
-              {SECTORES.map((r) => <option key={r} value={r}>{r}</option>)}
+            <label htmlFor="campo-rubro" className="font-medium">Rubro *</label>
+            <select id="campo-rubro" value={datos.rubro}
+                    onChange={(e) => { cambiar('rubro', e.target.value); marcarTocado('rubro'); }}
+                    onBlur={() => marcarTocado('rubro')}
+                    aria-invalid={!!ver('rubro')} aria-describedby={ver('rubro') ? 'error-rubro' : undefined}
+                    className={claseCampo('rubro')}>
+              <option value="">Elegí una opción</option>
+              {RUBROS.map((r) => <option key={r} value={r}>{r}</option>)}
             </select>
-            <Error campo="sector" />
+            <Error campo="rubro" />
           </div>
 
           {/* Mes de inicio con su cupo */}
@@ -1114,12 +1193,13 @@
                                                : 'border-tinta bg-white cursor-pointer hover:border-acento')}>
                     <input type="radio" name="mes" value={c.mes} checked={elegido} disabled={completo}
                            onChange={() => { cambiar('mes', c.mes); marcarTocado('mes'); }}
-                           className="w-5 h-5 accent-[#ff4f1a]" />
+                           className="w-5 h-5 accent-[#FF5A4E]" />
                     <span>
                       <span className="block font-titulo font-bold">{nombreMes(c.mes)}</span>
-                      <span className={'block text-sm ' + (completo ? '' : ultimo ? 'text-acento font-semibold' : 'text-tinta/70')}>
+                      <span className={'block text-sm ' + (completo ? '' : ultimo ? 'text-acento-texto font-semibold' : 'text-petroleo font-medium')}>
                         {estadoCupo(c)}
                       </span>
+                      {!completo && <span className="block text-xs text-tinta/50">{fraseCupos(c)}</span>}
                     </span>
                   </label>
                 );
@@ -1136,8 +1216,8 @@
                       onChange={(e) => cambiar('comentario', e.target.value)}
                       onBlur={() => marcarTocado('comentario')}
                       className={claseCampo('comentario') + ' py-3'}
-                      placeholder="Nos gustaría saber más sobre tu proyecto. Si quieres, compártelo aquí en unas líneas." />
-            <p className={'mt-1 text-xs text-right ' + (datos.comentario.length >= LIMITES.comentarioMax ? 'text-acento font-semibold' : 'text-tinta/60')}>
+                      placeholder="Nos gustaría saber más sobre tu proyecto. Si querés, compartilo acá en unas líneas." />
+            <p className={'mt-1 text-xs text-right ' + (datos.comentario.length >= LIMITES.comentarioMax ? 'text-acento-texto font-semibold' : 'text-tinta/60')}>
               {datos.comentario.length} / {LIMITES.comentarioMax}
             </p>
             <Error campo="comentario" />
@@ -1155,7 +1235,7 @@
               Confirmar consulta
             </button>
             <p className="mt-3 text-xs text-tinta/60">
-              Al confirmar se reserva un cupo del mes elegido y recibirás un código para tu consulta.
+              Al confirmar se reserva un cupo del mes elegido y vas a recibir un código para tu consulta.
             </p>
           </div>
         </section>
@@ -1166,15 +1246,15 @@
     function AvisoCatalogoCambiado({ lineas, preciosVistos, alRevisar }) {
       const cambios = lineas.filter((s) => preciosVistos[s.id] !== undefined && preciosVistos[s.id] !== s.precioDesde);
       return (
-        <div role="status" className="mt-8 border-2 border-tinta bg-yellow-300 p-5 sm:p-6">
+        <div role="status" className="mt-8 border-2 border-tinta bg-mostaza p-5 sm:p-6">
           <p className="font-titulo font-bold text-xl leading-tight">El catálogo cambió desde que armaste tu consulta.</p>
-          <p className="mt-1 text-sm">Revisa los precios actualizados. No podrás confirmar hasta aceptarlos.</p>
+          <p className="mt-1 text-sm">Revisá los precios actualizados. No vas a poder confirmar hasta aceptarlos.</p>
           {cambios.length > 0 && (
             <ul className="mt-4 space-y-1 text-sm">
               {cambios.map((s) => (
                 <li key={s.id}>
                   <span className="font-semibold">{s.nombre}:</span>{' '}
-                  antes {formatoCLP(preciosVistos[s.id])} → <span className="font-semibold">ahora {formatoCLP(s.precioDesde)}</span>
+                  antes {textoPrecio(s, preciosVistos[s.id])} → <span className="font-semibold">ahora {textoPrecio(s)}</span>
                 </li>
               ))}
             </ul>
@@ -1199,14 +1279,14 @@
       return (
         <main id="mi-consulta" className="px-4 sm:px-8 pt-28 pb-16 min-h-[70vh]">
           <div className="max-w-3xl mx-auto">
-            <p className="font-titulo text-sm uppercase tracking-[0.25em] text-acento">Tu selección</p>
+            <p className="font-titulo text-sm uppercase tracking-[0.25em] text-acento-texto">Tu selección</p>
             <h1 className="mt-2 font-titulo font-bold text-5xl sm:text-6xl tracking-tight leading-none">Mi consulta</h1>
 
             {lineas.length === 0 ? (
               // Estado vacío
               <div className="mt-10 border border-tinta p-6 sm:p-8">
                 <p className="font-titulo font-bold text-2xl">Tu consulta está vacía.</p>
-                <p className="mt-2 text-tinta/70">Suma servicios desde el catálogo para armar tu consulta y ver un total estimado.</p>
+                <p className="mt-2 text-tinta/70">Sumá servicios desde el catálogo para armar tu consulta y ver un total estimado.</p>
                 <button type="button" onClick={() => irA('catalogo', 'catalogo')}
                         className="mt-6 inline-flex items-center gap-3 min-h-[48px] px-6 bg-tinta text-papel font-titulo font-bold hover:bg-acento hover:text-tinta transition-colors">
                   Ir al catálogo <span aria-hidden="true">→</span>
@@ -1225,7 +1305,7 @@
                       <div className="flex-1 min-w-0">
                         <p className="text-xs uppercase tracking-widest text-tinta/60">{nombreArea(s.area)}</p>
                         <p className="font-titulo font-bold text-xl leading-tight">{s.nombre}</p>
-                        <p className="mt-1 text-sm text-tinta/70">{s.plazoDias} días hábiles · desde {formatoCLP(s.precioDesde)}</p>
+                        <p className="mt-1 text-sm text-tinta/70">{textoPlazo(s)} · desde {textoPrecio(s)}</p>
                       </div>
                       <button type="button" onClick={() => alQuitar(s.id)}
                               aria-label={'Quitar ' + s.nombre}
@@ -1236,20 +1316,20 @@
                   ))}
                 </ul>
 
-                <div className="mt-8 bg-tinta text-papel p-6">
+                <div className="mt-8 bg-blanco border-2 border-tinta p-6">
                   <div className="flex items-baseline justify-between gap-4">
-                    <span className="text-xs uppercase tracking-widest text-papel/60">Total estimado</span>
+                    <span className="text-xs uppercase tracking-widest text-tinta/60">Total estimado</span>
                     <span className="font-titulo font-bold text-3xl sm:text-4xl tracking-tight">
-                      <span className="text-base font-medium text-papel/60">desde </span>{formatoCLP(total)}
+                      <span className="text-base font-medium text-tinta/60">desde </span>{formatoCLP(total)}
                     </span>
                   </div>
-                  <p className="mt-3 text-xs text-papel/60">
-                    Suma de los precios «desde» de {lineas.length} {lineas.length === 1 ? 'servicio' : 'servicios'}. Es orientativo: el estudio confirma el valor final.
+                  <p className="mt-3 text-xs text-tinta/60">
+                    Suma de los precios «desde» de {lineas.length} {lineas.length === 1 ? 'servicio' : 'servicios'}{lineas.some((s) => s.unidad) ? ' (los servicios mensuales cuentan 1 mes)' : ''}. Es orientativo: el estudio confirma el valor final.
                   </p>
                 </div>
 
                 <button type="button" onClick={() => irA('catalogo', 'catalogo')}
-                        className="mt-6 min-h-[44px] text-sm font-medium underline underline-offset-4 hover:text-acento">
+                        className="mt-6 min-h-[44px] text-sm font-medium underline underline-offset-4 hover:text-acento-texto">
                   ← Seguir sumando servicios
                 </button>
 
@@ -1305,14 +1385,14 @@
     // Arma el texto de la consulta para compartir
     function textoParaCompartir(registro) {
       const lineas = [
-        '*Consulta ' + registro.codigo + ' · Serena Design & Branding*',
+        '*Consulta ' + registro.codigo + ' · Txerrera Estudio Creativo*',
         '',
         'Emprendimiento: ' + registro.datos.nombre,
-        'Sector: ' + registro.datos.sector,
+        'Rubro: ' + registro.datos.rubro,
         'Mes de inicio: ' + nombreMes(registro.datos.mes),
         '',
         '*Servicios:*',
-        ...registro.lineas.map((l) => '• ' + l.nombre + ' (desde ' + formatoCLP(l.precioAplicado) + ')'),
+        ...registro.lineas.map((l) => '• ' + l.nombre + ' (desde ' + textoPrecio(l, l.precioAplicado) + ')'),
         '',
         '*Total estimado: desde ' + formatoCLP(registro.total) + '*',
       ];
@@ -1337,18 +1417,18 @@
       return (
         <main className="px-4 sm:px-8 pt-28 pb-16 min-h-[70vh]">
           <div className="max-w-3xl mx-auto">
-            <p className="font-titulo text-sm uppercase tracking-[0.25em] text-acento">Consulta confirmada</p>
+            <p className="font-titulo text-sm uppercase tracking-[0.25em] text-petroleo">Consulta confirmada</p>
             <h1 className="mt-2 font-titulo font-bold text-4xl sm:text-5xl tracking-tight leading-tight">¡Gracias, {registro.datos.nombre}!</h1>
-            <p className="mt-3 text-tinta/70">Guardamos tu consulta. El estudio te contactará para confirmar el valor final.</p>
+            <p className="mt-3 text-tinta/70">Guardamos tu consulta. El estudio te va a contactar para confirmar el valor final.</p>
 
-            <div className="mt-8 bg-tinta text-papel p-6 sm:p-8">
-              <p className="text-xs uppercase tracking-widest text-papel/60">Tu código</p>
-              <p className="mt-1 font-titulo font-bold text-6xl sm:text-7xl tracking-tight text-acento">{registro.codigo}</p>
-              <p className="mt-3 text-sm text-papel/70">Guárdalo: te servirá para cualquier consulta con el estudio.</p>
+            <div className="mt-8 bg-acento text-tinta p-6 sm:p-8">
+              <p className="text-xs uppercase tracking-widest text-tinta/70">Tu código</p>
+              <p className="mt-1 font-titulo font-extrabold text-6xl sm:text-7xl tracking-tight">{registro.codigo}</p>
+              <p className="mt-3 text-sm text-tinta/80">Guardalo: te va a servir para cualquier consulta con el estudio.</p>
             </div>
 
             <dl className="mt-8 grid grid-cols-2 gap-x-4 gap-y-4 text-sm">
-              <div><dt className="text-xs uppercase tracking-widest text-tinta/60">Sector</dt><dd className="font-medium">{registro.datos.sector}</dd></div>
+              <div><dt className="text-xs uppercase tracking-widest text-tinta/60">Rubro</dt><dd className="font-medium">{registro.datos.rubro}</dd></div>
               <div><dt className="text-xs uppercase tracking-widest text-tinta/60">Mes de inicio</dt><dd className="font-medium">{nombreMes(registro.datos.mes)}</dd></div>
               {registro.datos.comentario && (
                 <div className="col-span-2"><dt className="text-xs uppercase tracking-widest text-tinta/60">Comentario</dt><dd className="break-words">{registro.datos.comentario}</dd></div>
@@ -1359,7 +1439,7 @@
               {registro.lineas.map((l) => (
                 <li key={l.servicioId} className="border-b border-tinta py-4 flex justify-between gap-4">
                   <span className="font-medium">{l.nombre}</span>
-                  <span className="shrink-0">desde {formatoCLP(l.precioAplicado)}</span>
+                  <span className="shrink-0 text-right">desde {textoPrecio(l, l.precioAplicado)}</span>
                 </li>
               ))}
             </ul>
@@ -1385,7 +1465,7 @@
               </button>
             </div>
             <p className="mt-3 text-xs text-tinta/60">
-              WhatsApp se abrirá con tu consulta ya escrita. Tú eliges a quién enviarla.
+              WhatsApp se va a abrir con tu consulta ya escrita. Vos elegís a quién enviarla.
             </p>
           </div>
         </main>
@@ -1423,12 +1503,12 @@
 
       function abrir(m) {
         setModo(m); setRevision(registro.revision || 1); setError(''); setHecho(''); setMotivo('');
-        setForm({ nombre: registro.datos.nombre, sector: registro.datos.sector, mes: registro.datos.mes, comentario: registro.datos.comentario || '' });
+        setForm({ nombre: registro.datos.nombre, rubro: registro.datos.rubro, mes: registro.datos.mes, comentario: registro.datos.comentario || '' });
       }
       function cerrar() { setModo(null); setError(''); }
 
       // Vista previa de los cambios
-      const etiquetas = { nombre: 'Emprendimiento', sector: 'Sector', mes: 'Mes de inicio', comentario: 'Comentario' };
+      const etiquetas = { nombre: 'Emprendimiento', rubro: 'Rubro', mes: 'Mes de inicio', comentario: 'Comentario' };
       const mostrar = (c, v) => (c === 'mes' ? nombreMes(v) : (v || '(vacío)'));
       const cambios = form ? Object.keys(etiquetas).filter((c) => (String(form[c] || '').trim()) !== (registro.datos[c] || '')) : [];
 
@@ -1443,7 +1523,7 @@
 
       if (registro.estado !== 'confirmada') return null;
       if (!puede(actor, 'CORREGIR_REGISTRO') && !puede(actor, 'DAR_DE_BAJA')) {
-        return <p className="mt-5 text-xs text-tinta/60 border-l-4 border-tinta/30 pl-3">Como {nombreConRol(actor)} puedes ver esta consulta, pero no corregirla ni darla de baja.</p>;
+        return <p className="mt-5 text-xs text-tinta/60 border-l-4 border-tinta/30 pl-3">Como {nombreConRol(actor)} podés ver esta consulta, pero no corregirla ni darla de baja.</p>;
       }
       return (
         <div className="mt-5">
@@ -1453,7 +1533,7 @@
               <button type="button" onClick={() => abrir('baja')} className="min-h-[44px] px-4 border-2 border-tinta font-medium hover:bg-tinta hover:text-papel">Dar de baja</button>
             </div>
           )}
-          {hecho && !modo && <p role="status" className="mt-2 text-sm text-acento font-medium">{hecho}</p>}
+          {hecho && !modo && <p role="status" className="mt-2 text-sm text-petroleo font-medium">{hecho}</p>}
 
           {modo && form && (
             <div className="border-2 border-tinta bg-white p-4">
@@ -1464,9 +1544,9 @@
                   <label className="block mt-3 text-sm font-medium">Emprendimiento
                     <input value={form.nombre} maxLength={LIMITES.nombreMax} onChange={(e) => setForm({ ...form, nombre: e.target.value })} className={campo} />
                   </label>
-                  <label className="block mt-3 text-sm font-medium">Sector
-                    <select value={form.sector} onChange={(e) => setForm({ ...form, sector: e.target.value })} className={campo}>
-                      {SECTORES.map((x) => <option key={x} value={x}>{x}</option>)}
+                  <label className="block mt-3 text-sm font-medium">Rubro
+                    <select value={form.rubro} onChange={(e) => setForm({ ...form, rubro: e.target.value })} className={campo}>
+                      {RUBROS.map((x) => <option key={x} value={x}>{x}</option>)}
                     </select>
                   </label>
                   <label className="block mt-3 text-sm font-medium">Mes de inicio
@@ -1475,7 +1555,7 @@
                         const actual = c.mes === registro.datos.mes;
                         const libres = cuposLibres(c) + (actual ? 1 : 0); // su propio cupo cuenta como libre
                         return <option key={c.mes} value={c.mes} disabled={libres === 0}>
-                          {nombreMes(c.mes)} · {actual ? 'mes actual' : (libres === 0 ? 'Completo' : libres === 1 ? 'Último cupo' : 'Quedan ' + libres + ' cupos')}
+                          {nombreMes(c.mes)} · {actual ? 'mes actual' : (libres === 0 ? 'Completo' : libres === 1 ? 'Último cupo' : 'Con cupo (' + libres + ')')}
                         </option>;
                       })}
                     </select>
@@ -1529,7 +1609,7 @@
       return (
         <main className="px-4 sm:px-8 pt-28 pb-16 min-h-[70vh]">
           <div className="max-w-5xl mx-auto">
-            <p className="font-titulo text-sm uppercase tracking-[0.25em] text-acento">Uso interno del estudio · demo</p>
+            <p className="font-titulo text-sm uppercase tracking-[0.25em] text-acento-texto">Uso interno del estudio · demo</p>
             <h1 className="mt-2 font-titulo font-bold text-4xl sm:text-5xl tracking-tight leading-none">Bandeja de registros</h1>
             <p className="mt-3 text-sm text-tinta/70">Consultas confirmadas desde el catálogo. En la versión real, esta pantalla requeriría iniciar sesión.</p>
             <SelectorPersona actor={actor} alCambiar={alCambiarActor} />
@@ -1558,7 +1638,7 @@
             </div>
             {hayFiltros && (
               <button type="button" onClick={() => setFiltros({ busqueda: '', desde: '', hasta: '', estado: 'todas' })}
-                      className="mt-2 min-h-[44px] text-sm font-medium underline underline-offset-4 hover:text-acento">
+                      className="mt-2 min-h-[44px] text-sm font-medium underline underline-offset-4 hover:text-acento-texto">
                 Quitar filtros
               </button>
             )}
@@ -1587,7 +1667,7 @@
               <div className="mt-6 border border-tinta p-6">
                 <p className="font-titulo font-bold text-xl">{registros.length === 0 ? 'Todavía no hay consultas confirmadas.' : 'Ninguna consulta coincide con los filtros.'}</p>
                 {registros.length === 0 && (
-                  <button type="button" onClick={() => irA('catalogo', 'catalogo')} className="mt-4 min-h-[44px] text-sm font-medium underline underline-offset-4 hover:text-acento">Ir al catálogo</button>
+                  <button type="button" onClick={() => irA('catalogo', 'catalogo')} className="mt-4 min-h-[44px] text-sm font-medium underline underline-offset-4 hover:text-acento-texto">Ir al catálogo</button>
                 )}
               </div>
             ) : (
@@ -1606,7 +1686,7 @@
                             </span>
                           </div>
                           <p className="mt-1 font-medium truncate">{r.datos.nombre}</p>
-                          <p className="text-xs text-tinta/60">{r.datos.sector} · inicio {nombreMes(r.datos.mes)} · {fechaHora(r.fecha)}</p>
+                          <p className="text-xs text-tinta/60">{r.datos.rubro} · inicio {nombreMes(r.datos.mes)} · {fechaHora(r.fecha)}</p>
                         </div>
                         <div className="shrink-0 text-right">
                           <p className="font-titulo font-bold">{formatoCLP(r.total)}</p>
@@ -1621,7 +1701,7 @@
                             {r.lineas.map((l) => (
                               <li key={l.servicioId} className="py-2 border-b border-tinta/20 flex justify-between gap-3">
                                 <span>{l.nombre} <span className="text-tinta/50">· {nombreArea(l.area)}</span></span>
-                                <span className="shrink-0">{formatoCLP(l.precioAplicado)}</span>
+                                <span className="shrink-0 text-right">{textoPrecio(l, l.precioAplicado)}</span>
                               </li>
                             ))}
                           </ul>
@@ -1629,7 +1709,7 @@
                           {r.datosOriginales && (
                             <p className="mt-3 text-xs text-tinta/70">
                               <span className="uppercase tracking-widest text-tinta/60">Valores originales: </span>
-                              {r.datosOriginales.nombre} · {r.datosOriginales.sector} · {nombreMes(r.datosOriginales.mes)}
+                              {r.datosOriginales.nombre} · {r.datosOriginales.rubro} · {nombreMes(r.datosOriginales.mes)}
                             </p>
                           )}
                           {(r.ajustes || []).length > 0 && (
@@ -1695,7 +1775,7 @@
               <input value={f.plazo} inputMode="numeric" onChange={(e) => setF({ ...f, plazo: e.target.value.replace(/\D/g, '') })} className={campo} />
             </label>
           </div>
-          <label className="block mt-3 font-medium">Qué incluye (una línea por punto, máximo 6)
+          <label className="block mt-3 font-medium">Esto incluye (una línea por punto, máximo 6)
             <textarea rows={4} value={f.incluye} onChange={(e) => setF({ ...f, incluye: e.target.value })} className={campo + ' py-2'} />
           </label>
           <p className="mt-3 text-xs uppercase tracking-widest text-tinta/60">Vista previa</p>
@@ -1747,13 +1827,13 @@
               <input value={f.plazo} inputMode="numeric" onChange={(e) => setF({ ...f, plazo: e.target.value.replace(/\D/g, '') })} placeholder="Ej.: 10" className={campo} />
             </label>
           </div>
-          <label className="block mt-3 font-medium">Qué incluye (una línea por punto, máximo 6)
+          <label className="block mt-3 font-medium">Esto incluye (una línea por punto, máximo 6)
             <textarea rows={3} value={f.incluye} onChange={(e) => setF({ ...f, incluye: e.target.value })} className={campo + ' py-2'} />
           </label>
           <p className="mt-3 text-xs uppercase tracking-widest text-tinta/60">Vista previa</p>
           {completo ? (
             <ul className="mt-1 space-y-1">{describirCambio(estado, cambio).map((x, i) => <li key={i}>{x}</li>)}</ul>
-          ) : <p className="text-tinta/60">Completa nombre, precio, plazo y qué incluye.</p>}
+          ) : <p className="text-tinta/60">Completá nombre, precio, plazo y lo que incluye.</p>}
           {error && <p role="alert" className="mt-3 p-3 border-2 border-red-600 bg-red-50 text-red-800 font-medium">{error}</p>}
           <div className="mt-4 flex flex-col sm:flex-row gap-2">
             <button type="button" onClick={enviar} disabled={!completo}
@@ -1818,7 +1898,7 @@
             <span className="font-titulo font-bold">{nombreMes(cupo.mes)}</span>
             <span>Capacidad {cupo.capacidad} · confirmadas {cupo.ocupados} · libres {cuposLibres(cupo)}</span>
           </div>
-          {pendiente && <p className="mt-1 text-xs text-acento font-semibold">Hay una propuesta pendiente para este mes.</p>}
+          {pendiente && <p className="mt-1 text-xs text-acento-texto font-semibold">Hay una propuesta pendiente para este mes.</p>}
           {puede(actor, 'PROPONER_CAMBIO') && (
             <div className="mt-2 flex flex-wrap items-end gap-2">
               <label className="text-xs font-medium">Nueva capacidad
@@ -1850,7 +1930,7 @@
       return (
         <main className="px-4 sm:px-8 pt-28 pb-16 min-h-[70vh]">
           <div className="max-w-5xl mx-auto">
-            <p className="font-titulo text-sm uppercase tracking-[0.25em] text-acento">Uso interno del estudio · demo</p>
+            <p className="font-titulo text-sm uppercase tracking-[0.25em] text-acento-texto">Uso interno del estudio · demo</p>
             <h1 className="mt-2 font-titulo font-bold text-4xl sm:text-5xl tracking-tight leading-none">Editor de configuración</h1>
             <p className="mt-3 text-sm text-tinta/70">
               Los cambios se proponen y no se aplican hasta que otra persona los aprueba. Catálogo vigente: versión {estado.catalogo.version}.
@@ -1868,7 +1948,7 @@
             {/* Servicios */}
             <section className="mt-12">
               <h2 className="font-titulo font-bold text-2xl">Servicios</h2>
-              {!puedeProponer && <p className="mt-2 text-xs text-tinta/60 border-l-4 border-tinta/30 pl-3">Como {nombreConRol(actor)} puedes ver la configuración, pero no proponer cambios.</p>}
+              {!puedeProponer && <p className="mt-2 text-xs text-tinta/60 border-l-4 border-tinta/30 pl-3">Como {nombreConRol(actor)} podés ver la configuración, pero no proponer cambios.</p>}
               {puedeProponer && !creando && (
                 <button type="button" onClick={() => { setCreando(true); decir('alta', ''); }}
                         className="mt-3 min-h-[44px] px-4 bg-tinta text-papel font-bold hover:bg-acento hover:text-tinta">+ Proponer servicio nuevo</button>
@@ -1886,12 +1966,12 @@
                         <li key={s.id} className="border-b border-tinta py-3 text-sm">
                           <div className="flex flex-wrap items-baseline justify-between gap-2">
                             <span className={'font-titulo font-bold ' + (s.activo === false ? 'line-through text-tinta/40' : '')}>{s.nombre}</span>
-                            <span>{formatoCLP(s.precioDesde)} · {s.plazoDias} días</span>
+                            <span className="text-right">{textoPrecio(s)} · {textoPlazo(s)}</span>
                           </div>
                           <p className="text-xs text-tinta/60">
                             <span className="font-mono">{s.id}</span> · {s.activo === false ? 'Desactivado' : 'Activo'} · en {usos} {usos === 1 ? 'consulta' : 'consultas'}
                           </p>
-                          {pend && <p className="mt-1 text-xs text-acento font-semibold">Hay una propuesta pendiente para este servicio.</p>}
+                          {pend && <p className="mt-1 text-xs text-acento-texto font-semibold">Hay una propuesta pendiente para este servicio.</p>}
                           {puedeProponer && editando !== s.id && (
                             <div className="mt-2 flex flex-wrap gap-2">
                               <button type="button" onClick={() => { setEditando(s.id); decir(s.id, ''); }}
@@ -1955,6 +2035,391 @@
       );
     }
 
+    /* =========================================================
+       SUITE DE PRUEBAS AUTOMÁTICAS
+       - Fixture aislada: un catálogo de prueba con dos servicios (100 y 200) y un almacén EN MEMORIA.
+         Nunca se tocan los datos reales del navegador.
+       - Reloj fijo: siempre la misma fecha y los mismos ids -> resultados reproducibles.
+       - Cada prueba se marca «pasó» solo si se ejecutó y todas sus comprobaciones se cumplieron.
+       Ejecutar: botón «Ejecutar pruebas» del pie, o en la consola (F12): TxerreraPruebas.ejecutar()
+       ========================================================= */
+    const TxerreraPruebas = (() => {
+      const FECHA_FIJA = '2027-01-05T12:00:00.000Z';
+      const crearReloj = () => { let n = 0; return { ahora: () => FECHA_FIJA, nuevoId: (p) => p + '-' + (++n) }; };
+
+      // Almacén falso en memoria. fallar(clave) decide si setItem debe fallar.
+      function crearStorageMemoria(inicial = {}, fallar = () => false) {
+        const datos = { ...inicial };
+        return {
+          datos,
+          getItem: (k) => (Object.prototype.hasOwnProperty.call(datos, k) ? datos[k] : null),
+          setItem: (k, v) => { if (fallar(k)) { const e = new Error('Espacio lleno (simulado)'); e.name = 'QuotaExceededError'; throw e; } datos[k] = String(v); },
+          removeItem: (k) => { delete datos[k]; },
+        };
+      }
+
+      // Fixture del caso específico «Lista de diseño con identidad estable»
+      function fixture() {
+        return {
+          catalogo: { version: 1, servicios: [
+            { id: 'srv-a', area: 'branding', nombre: 'Servicio A', icono: 'estrella', incluye: ['Uno'], plazoDias: 5, precioDesde: 100, activo: true },
+            { id: 'srv-b', area: 'web', nombre: 'Servicio B', icono: 'pagina', incluye: ['Dos'], plazoDias: 7, precioDesde: 200, activo: true },
+          ] },
+          cupos: [{ mes: '2027-02', capacidad: 2, ocupados: 1 }, { mes: '2027-03', capacidad: 3, ocupados: 0 }],
+          registros: [], consulta: { ids: [], versionCatalogo: null, preciosVistos: {} }, comandos: {}, propuestas: [],
+        };
+      }
+      const FORM = { nombre: 'Estudio Prueba', rubro: 'Comercio', mes: '2027-03', comentario: '' };
+
+      // Ayudante: ejecuta comandos sobre un estado y recuerda el último
+      function sesion(estadoInicial = fixture()) {
+        const reloj = crearReloj();
+        let n = 0;
+        const s = {
+          estado: estadoInicial,
+          run(tipo, datos, id) { const r = Motor.ejecutar(s.estado, { id: id || 'c' + (++n), tipo, datos }, reloj); if (r.ok) s.estado = r.estado; return r; },
+          probar(tipo, datos, id) { return Motor.ejecutar(s.estado, { id: id || 'p' + (++n), tipo, datos }, reloj); },
+        };
+        return s;
+      }
+      // Arma y confirma una consulta con los servicios indicados
+      function confirmar(s, ids, form = FORM) {
+        ids.forEach((id) => s.run('SUMAR_SERVICIO', { servicioId: id }));
+        return s.run('CONFIRMAR_CONSULTA', { formulario: form, versionCatalogoRevisada: s.estado.consulta.versionCatalogo });
+      }
+      const igual = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+      const PRUEBAS = [
+        ['P01', 'Caso «Lista de diseño con identidad estable»: el mismo id dos veces conserva una línea; 100 + 200 = 300 y se mantiene al cambiar el catálogo', (ok) => {
+          const s = sesion();
+          s.run('SUMAR_SERVICIO', { servicioId: 'srv-a' });
+          const r2 = s.run('SUMAR_SERVICIO', { servicioId: 'srv-a' });
+          ok(s.estado.consulta.ids.length === 1 && r2.resultado.yaEstaba === true, 'Sumar dos veces srv-a deja 1 línea');
+          s.run('SUMAR_SERVICIO', { servicioId: 'srv-b' });
+          const c = s.run('CONFIRMAR_CONSULTA', { formulario: FORM, versionCatalogoRevisada: 1 });
+          const reg = s.estado.registros[0];
+          ok(c.ok && reg.total === 300, 'Total confirmado = 300');
+          ok(reg.lineas.every((l) => l.cantidad === 1 && l.cantidadMaxima === 1), 'Cantidades guardadas: 1 (máximo permitido 1)');
+          ok(reg.versionCatalogo === 1, 'Guarda la versión 1 del catálogo');
+          // Cambio posterior del catálogo por el circuito real: propuesta de Ana, aprobación de Bruno
+          s.run('PROPONER_CAMBIO', { actor: 'ana', cambio: { tipo: 'EDITAR_SERVICIO', servicioId: 'srv-a', campos: { precioDesde: 150 } } });
+          const ap = s.run('APROBAR_PROPUESTA', { actor: 'bruno', propuestaId: s.estado.propuestas[0].id });
+          ok(ap.ok && s.estado.catalogo.version === 2, 'El catálogo pasa a la versión 2 (A = 150)');
+          ok(s.estado.registros[0].total === 300 && s.estado.registros[0].lineas.map((l) => l.precioAplicado).join('+') === '100+200', 'La consulta confirmada sigue en 300 (100 + 200)');
+        }],
+        ['P02', 'Reloj fijo: la misma secuencia da exactamente el mismo resultado', (ok) => {
+          const a = sesion(); confirmar(a, ['srv-a', 'srv-b']);
+          const b = sesion(); confirmar(b, ['srv-a', 'srv-b']);
+          ok(igual(a.estado, b.estado), 'Dos ejecuciones -> estados idénticos');
+          ok(a.estado.registros[0].fecha === FECHA_FIJA, 'La fecha guardada es la del reloj fijo');
+          ok(a.estado.registros[0].codigo === 'TXE-001', 'El primer código es TXE-001');
+        }],
+        ['P03', 'Comando repetido con los mismos datos: un solo efecto y el mismo resultado', (ok) => {
+          const s = sesion();
+          s.run('SUMAR_SERVICIO', { servicioId: 'srv-a' });
+          const datos = { formulario: FORM, versionCatalogoRevisada: 1 };
+          const r1 = s.run('CONFIRMAR_CONSULTA', datos, 'confirmar-1');
+          const antes = s.estado;
+          const r2 = s.run('CONFIRMAR_CONSULTA', datos, 'confirmar-1');
+          ok(r1.ok && r2.ok && r2.repetido === true, 'La repetición se acepta como repetida');
+          ok(r2.resultado.codigo === r1.resultado.codigo, 'Devuelve el mismo código (' + r1.resultado.codigo + ')');
+          ok(s.estado === antes && s.estado.registros.length === 1, 'No crea una segunda consulta');
+          ok(s.estado.cupos.find((c) => c.mes === '2027-03').ocupados === 1, 'Descuenta un solo cupo');
+        }],
+        ['P04', 'Mismo id de comando con otros datos: se rechaza sin escrituras', (ok) => {
+          const s = sesion();
+          s.run('SUMAR_SERVICIO', { servicioId: 'srv-a' });
+          s.run('CONFIRMAR_CONSULTA', { formulario: FORM, versionCatalogoRevisada: 1 }, 'confirmar-1');
+          const antes = JSON.stringify(s.estado);
+          const r = s.probar('CONFIRMAR_CONSULTA', { formulario: { ...FORM, nombre: 'Otro nombre' }, versionCatalogoRevisada: 1 }, 'confirmar-1');
+          ok(!r.ok && r.error.codigo === 'COMANDO_REPETIDO_CON_OTROS_DATOS', 'Rechazo COMANDO_REPETIDO_CON_OTROS_DATOS');
+          ok(JSON.stringify(r.estado) === antes, 'El estado queda idéntico');
+        }],
+        ['P05', 'Revisión desactualizada del catálogo: se rechaza, conserva el estado y muestra la condición', (ok) => {
+          const s = sesion();
+          s.run('SUMAR_SERVICIO', { servicioId: 'srv-a' });
+          s.run('PROPONER_CAMBIO', { actor: 'ana', cambio: { tipo: 'EDITAR_SERVICIO', servicioId: 'srv-a', campos: { precioDesde: 120 } } });
+          s.run('APROBAR_PROPUESTA', { actor: 'bruno', propuestaId: s.estado.propuestas[0].id });
+          const antes = JSON.stringify(s.estado);
+          const r = s.probar('CONFIRMAR_CONSULTA', { formulario: FORM, versionCatalogoRevisada: 1 });
+          ok(!r.ok && r.error.codigo === 'REVISION_DESACTUALIZADA', 'Rechazo REVISION_DESACTUALIZADA');
+          ok(/catálogo cambió/.test(r.error.mensaje), 'El mensaje explica la condición: «' + r.error.mensaje.slice(0, 50) + '…»');
+          ok(JSON.stringify(r.estado) === antes, 'El estado queda idéntico');
+          s.run('REVISAR_CONSULTA', {});
+          const c = s.run('CONFIRMAR_CONSULTA', { formulario: FORM, versionCatalogoRevisada: 2 });
+          ok(c.ok && s.estado.registros[0].total === 120, 'Tras revisar, confirma con el precio nuevo (120)');
+        }],
+        ['P06', 'Revisión desactualizada de una consulta confirmada: la corrección con revisión vieja se rechaza', (ok) => {
+          const s = sesion(); confirmar(s, ['srv-a']);
+          const id = s.estado.registros[0].id;
+          s.run('CORREGIR_REGISTRO', { actor: 'bruno', registroId: id, revision: 1, cambios: { comentario: 'Primera' }, motivo: 'Primera corrección' });
+          const antes = JSON.stringify(s.estado);
+          const r = s.probar('CORREGIR_REGISTRO', { actor: 'bruno', registroId: id, revision: 1, cambios: { comentario: 'Segunda' }, motivo: 'Con revisión vieja' });
+          ok(!r.ok && r.error.codigo === 'REVISION_DESACTUALIZADA', 'Rechazo REVISION_DESACTUALIZADA');
+          ok(JSON.stringify(r.estado) === antes, 'El estado confirmado queda íntegro');
+        }],
+        ['P07', 'Requisitos inválidos: no confirma sin servicios, sin nombre válido, sin rubro o sin mes', (ok) => {
+          const s = sesion();
+          const vacia = s.probar('CONFIRMAR_CONSULTA', { formulario: FORM, versionCatalogoRevisada: null });
+          ok(!vacia.ok && vacia.error.codigo === 'CONSULTA_VACIA', 'Sin servicios -> CONSULTA_VACIA');
+          s.run('SUMAR_SERVICIO', { servicioId: 'srv-a' });
+          const antes = JSON.stringify(s.estado);
+          const r = s.probar('CONFIRMAR_CONSULTA', { formulario: { nombre: 'Ab', rubro: '', mes: '', comentario: '' }, versionCatalogoRevisada: 1 });
+          ok(!r.ok && r.error.codigo === 'DATOS_INVALIDOS', 'Datos inválidos -> DATOS_INVALIDOS');
+          ok(['nombre', 'rubro', 'mes'].every((c) => r.error.campos[c]), 'Indica los campos que fallaron: nombre, rubro y mes');
+          ok(JSON.stringify(r.estado) === antes, 'El estado queda idéntico');
+        }],
+        ['P08', 'Cupos: con 1 libre «Último cupo»; al confirmar baja en uno y queda «Completo», que no se puede elegir', (ok) => {
+          const s = sesion();
+          const feb = () => s.estado.cupos.find((c) => c.mes === '2027-02');
+          ok(estadoCupo(feb()) === 'Último cupo', 'Febrero empieza en «Último cupo»');
+          confirmar(s, ['srv-a'], { ...FORM, mes: '2027-02' });
+          ok(feb().ocupados === 2 && estadoCupo(feb()) === 'Completo', 'Tras confirmar: ocupados 2 de 2, «Completo»');
+          ok(s.estado.consulta.ids.length === 0, 'La consulta se vacía al confirmar');
+          s.run('SUMAR_SERVICIO', { servicioId: 'srv-b' });
+          const r = s.probar('CONFIRMAR_CONSULTA', { formulario: { ...FORM, mes: '2027-02' }, versionCatalogoRevisada: 1 });
+          ok(!r.ok && r.error.campos.mes, 'Elegir el mes completo se rechaza');
+        }],
+        ['P09', 'Fallo real del adaptador al guardar: conserva el estado y el borrador', (ok) => {
+          const st = crearStorageMemoria({}, (k) => k === CLAVE_GUARDADO);
+          const alm = crearAlmacen(() => st);
+          const s = sesion(); s.run('SUMAR_SERVICIO', { servicioId: 'srv-a' });
+          const antes = s.estado;
+          const borrador = { ...FORM, comentario: 'Borrador a medias' };
+          const r = ejecutarYGuardar({ estado: antes, formulario: borrador,
+            comando: { id: 'x1', tipo: 'CONFIRMAR_CONSULTA', datos: { formulario: borrador, versionCatalogoRevisada: 1 } },
+            alm, puedeGuardar: true, reloj: crearReloj() });
+          ok(!r.ok && r.error.codigo === 'GUARDADO_FALLIDO', 'Rechazo GUARDADO_FALLIDO');
+          ok(r.estado === antes && antes.registros.length === 0 && antes.consulta.ids.length === 1, 'No se confirma: el estado anterior queda intacto');
+          ok(borrador.comentario === 'Borrador a medias', 'El borrador no se toca');
+          ok(st.getItem(CLAVE_GUARDADO) === null, 'No se escribió nada en el almacén');
+        }],
+        ['P10', 'Navegador que no permite guardar: avisa y no deja confirmar', (ok) => {
+          const alm = crearAlmacen(() => { throw new Error('bloqueado'); });
+          const inicio = cargarInicio(alm);
+          ok(inicio.aviso === 'bloqueado' && inicio.puedeGuardar === false, 'Carga con aviso «bloqueado»');
+          const s = sesion(); s.run('SUMAR_SERVICIO', { servicioId: 'srv-a' });
+          const r = ejecutarYGuardar({ estado: s.estado, formulario: FORM,
+            comando: { id: 'x', tipo: 'CONFIRMAR_CONSULTA', datos: { formulario: FORM, versionCatalogoRevisada: 1 } },
+            alm, puedeGuardar: false, reloj: crearReloj() });
+          ok(!r.ok && r.error.codigo === 'SIN_GUARDADO', 'Confirmar se rechaza con SIN_GUARDADO');
+        }],
+        ['P11', 'Migración v1 a v2 válida: conserva ids y códigos, guarda copia y no toca otras claves', (ok) => {
+          const v1 = { version: 1,
+            cupos: [{ mes: '2027-02', capacidad: 4, ocupados: 1 }],
+            registros: [{ id: 'reg-antiguo-1', codigo: 'TXE-007', estado: 'confirmada', fecha: FECHA_FIJA, versionCatalogo: 1,
+              lineas: [{ servicioId: 'srv-landing', nombre: 'Landing page', precioAplicado: 600000, cantidad: 1 }], total: 600000,
+              datos: { nombre: 'Cliente antiguo', rubro: 'Turismo', mes: '2027-02', comentario: '' }, historial: [] }],
+            idsEnConsulta: ['srv-papeleria'], formulario: { nombre: 'A medias', rubro: '', mes: '', comentario: '' } };
+          const texto = JSON.stringify(v1);
+          const st = crearStorageMemoria({ [CLAVE_GUARDADO]: texto, 'otra-app': 'no tocar' });
+          const inicio = cargarInicio(crearAlmacen(() => st));
+          const guardado = JSON.parse(st.getItem(CLAVE_GUARDADO));
+          ok(inicio.aviso === 'migrado' && guardado.version === 2, 'Queda guardado en versión 2');
+          ok(guardado.registros[0].id === 'reg-antiguo-1' && guardado.registros[0].codigo === 'TXE-007', 'Conserva id y código (reg-antiguo-1, TXE-007)');
+          ok(igual(guardado.consulta.ids, ['srv-papeleria']) && guardado.formulario.nombre === 'A medias', 'Conserva la consulta en curso y el borrador');
+          ok(st.getItem(CLAVE_GUARDADO + ':copia-v1') === texto, 'Copia de seguridad idéntica al original');
+          ok(st.getItem('otra-app') === 'no tocar', 'Otras claves intactas');
+        }],
+        ['P12', 'Migración v1 inválida: no se toca el original ni se restaura nada a medias', (ok) => {
+          const v1 = { version: 1, cupos: [], idsEnConsulta: [], formulario: {},
+            registros: [
+              { id: 'r1', codigo: 'TXE-001', estado: 'confirmada', fecha: FECHA_FIJA, versionCatalogo: 1, lineas: [{ servicioId: 's', precioAplicado: 1, cantidad: 1 }], total: 1, datos: { nombre: 'Uno', mes: '2027-02' } },
+              { id: 'r2', codigo: 'TXE-001', estado: 'confirmada', fecha: FECHA_FIJA, versionCatalogo: 1, lineas: [{ servicioId: 's', precioAplicado: 1, cantidad: 1 }], total: 1, datos: { nombre: 'Dos', mes: '2027-02' } }] };
+          const texto = JSON.stringify(v1);
+          const st = crearStorageMemoria({ [CLAVE_GUARDADO]: texto });
+          const inicio = cargarInicio(crearAlmacen(() => st));
+          ok(inicio.aviso === 'migracionFallida' && inicio.puedeGuardar === false, 'Aviso «migracionFallida» y sin guardar');
+          ok(st.getItem(CLAVE_GUARDADO) === texto, 'El original queda intacto');
+          ok(st.getItem(CLAVE_GUARDADO + ':copia-v1') === null, 'No se crea copia de una migración inválida');
+        }],
+        ['P13', 'Restauración de copia: los archivos inválidos se rechazan completos; uno válido muestra resumen', (ok) => {
+          const s = sesion(); confirmar(s, ['srv-a', 'srv-b']);
+          const valida = { ...s.estado, version: 2, formulario: FORM };
+          const malas = [
+            ['no es JSON', '{roto'],
+            ['versión desconocida', JSON.stringify({ ...valida, version: 9 })],
+            ['código repetido', JSON.stringify({ ...valida, registros: [valida.registros[0], { ...valida.registros[0], id: 'otro' }] })],
+            ['total incorrecto', JSON.stringify({ ...valida, registros: [{ ...valida.registros[0], total: 5 }] })],
+            ['cupo con más ocupados que capacidad', JSON.stringify({ ...valida, cupos: [{ mes: '2027-02', capacidad: 1, ocupados: 3 }] })],
+          ];
+          malas.forEach(([nombre, texto]) => { const r = comprobarCopia(texto); ok(!r.ok && r.problemas.length > 0 && !r.datos, 'Rechaza «' + nombre + '»: ' + (r.problemas ? r.problemas[0] : '')); });
+          const buena = comprobarCopia(JSON.stringify(valida));
+          ok(buena.ok && buena.resumen.consultas === 1 && buena.resumen.codigos === 'TXE-001', 'Acepta la copia válida con su resumen (1 consulta, TXE-001)');
+        }],
+        ['P14', 'Permisos de demo comprobados por el motor (sin pasar por botones)', (ok) => {
+          const s = sesion(); confirmar(s, ['srv-a']);
+          const reg = s.estado.registros[0];
+          const baja = (actor) => s.probar('DAR_DE_BAJA', { actor, registroId: reg.id, revision: 1, motivo: 'Probando permisos' });
+          [['carla', 'SIN_PERMISO'], ['ana', 'SIN_PERMISO'], [undefined, 'SIN_IDENTIFICAR']].forEach(([a, cod]) => {
+            const r = baja(a); ok(!r.ok && r.error.codigo === cod && r.estado === s.estado, (a || 'nadie') + ' no puede dar de baja (' + cod + ')');
+          });
+          const prop = s.probar('PROPONER_CAMBIO', { actor: 'carla', cambio: { tipo: 'DESACTIVAR_SERVICIO', servicioId: 'srv-a' } });
+          ok(!prop.ok && prop.error.codigo === 'SIN_PERMISO', 'La Auditora no puede proponer');
+          // Autoaprobación: una propuesta creada por Bruno no la puede aprobar Bruno
+          const conPropia = { ...s.estado, propuestas: [{ id: 'prop-x', cambio: { tipo: 'DESACTIVAR_SERVICIO', servicioId: 'srv-a' }, vistaPrevia: [], estado: 'pendiente', creadaPor: 'bruno', fecha: FECHA_FIJA, basadaEnVersion: 1 }] };
+          const auto = Motor.ejecutar(conPropia, { id: 'z', tipo: 'APROBAR_PROPUESTA', datos: { actor: 'bruno', propuestaId: 'prop-x' } }, crearReloj());
+          ok(!auto.ok && auto.error.codigo === 'AUTOAPROBACION' && auto.estado === conPropia, 'Quien crea una propuesta no puede aprobarla');
+          ok(baja('bruno').ok, 'El Revisor sí puede dar de baja');
+        }],
+        ['P15', 'Una propuesta no mueve recursos; la capacidad no baja de lo comprometido; al aprobar se revalida', (ok) => {
+          const s = sesion(); confirmar(s, ['srv-a'], { ...FORM, mes: '2027-03' });
+          const mar = () => s.estado.cupos.find((c) => c.mes === '2027-03');
+          const baja = s.probar('PROPONER_CAMBIO', { actor: 'ana', cambio: { tipo: 'CAMBIAR_CAPACIDAD', mes: '2027-03', capacidad: 0 } });
+          ok(!baja.ok && /ya hay 1 consulta/.test(baja.error.mensaje), 'No se puede proponer capacidad 0 con 1 confirmada');
+          s.run('PROPONER_CAMBIO', { actor: 'ana', cambio: { tipo: 'CAMBIAR_CAPACIDAD', mes: '2027-03', capacidad: 1 } });
+          ok(mar().capacidad === 3, 'Propuesta pendiente: la capacidad sigue en 3');
+          confirmar(s, ['srv-b'], { ...FORM, nombre: 'Segunda', mes: '2027-03' }); // ahora hay 2 confirmadas
+          const ap = s.probar('APROBAR_PROPUESTA', { actor: 'bruno', propuestaId: s.estado.propuestas[0].id });
+          ok(!ap.ok && ap.error.codigo === 'CAMBIO_YA_NO_VALIDO' && ap.estado === s.estado, 'Al aprobar se revalida y se rechaza (ya hay 2)');
+          s.run('PROPONER_CAMBIO', { actor: 'ana', cambio: { tipo: 'CAMBIAR_CAPACIDAD', mes: '2027-03', capacidad: 5 } });
+          s.run('APROBAR_PROPUESTA', { actor: 'bruno', propuestaId: s.estado.propuestas[1].id });
+          ok(mar().capacidad === 5, 'Una propuesta válida aprobada sí se aplica (capacidad 5)');
+        }],
+        ['P16', 'Corrección autorizada: crea un ajuste vinculado y no reescribe los antecedentes', (ok) => {
+          const s = sesion(); confirmar(s, ['srv-a'], { ...FORM, mes: '2027-03' });
+          const id = s.estado.registros[0].id;
+          const r = s.run('CORREGIR_REGISTRO', { actor: 'bruno', registroId: id, revision: 1, cambios: { mes: '2027-02', nombre: 'Estudio Prueba Spa' }, motivo: 'Pedido del cliente' });
+          const reg = s.estado.registros[0];
+          ok(r.ok && reg.datos.mes === '2027-02' && reg.datos.nombre === 'Estudio Prueba Spa', 'Valores vigentes actualizados');
+          ok(reg.datosOriginales.mes === '2027-03' && reg.datosOriginales.nombre === 'Estudio Prueba', 'Valores originales conservados');
+          ok(reg.ajustes.length === 1 && reg.ajustes[0].cambios.mes.antes === '2027-03' && reg.ajustes[0].autor === 'bruno', 'Ajuste con antes/después, motivo y autor');
+          ok(reg.revision === 2 && reg.total === 100 && reg.lineas[0].precioAplicado === 100, 'Revisión 2; total y precio aplicado sin cambios');
+          ok(s.estado.cupos.find((c) => c.mes === '2027-03').ocupados === 0 && s.estado.cupos.find((c) => c.mes === '2027-02').ocupados === 2, 'El cupo se movió de marzo a febrero');
+        }],
+        ['P17', 'Baja: conserva referencia e historial y libera el cupo', (ok) => {
+          const s = sesion(); confirmar(s, ['srv-a'], { ...FORM, mes: '2027-03' });
+          const id = s.estado.registros[0].id;
+          s.run('DAR_DE_BAJA', { actor: 'bruno', registroId: id, revision: 1, motivo: 'El cliente desistió' });
+          const reg = s.estado.registros[0];
+          ok(s.estado.registros.length === 1 && reg.codigo === 'TXE-001' && reg.estado === 'baja', 'Sigue existiendo con su código, en estado «baja»');
+          ok(reg.historial.length === 2 && /Dada de baja/.test(reg.historial[1].accion), 'El historial registra la baja');
+          ok(s.estado.cupos.find((c) => c.mes === '2027-03').ocupados === 0, 'Libera el cupo de marzo');
+          const otra = s.probar('DAR_DE_BAJA', { actor: 'bruno', registroId: id, revision: 2, motivo: 'Otra vez' });
+          ok(!otra.ok && otra.error.codigo === 'YA_DADA_DE_BAJA', 'No se puede dar de baja dos veces');
+        }],
+        ['P18', 'Servicios referenciados: no se pueden borrar; sí desactivar, y las consultas los conservan', (ok) => {
+          const s = sesion(); confirmar(s, ['srv-a']);
+          const borrar = s.probar('PROPONER_CAMBIO', { actor: 'ana', cambio: { tipo: 'BORRAR_SERVICIO', servicioId: 'srv-a' } });
+          ok(!borrar.ok && /no se puede borrar/.test(borrar.error.mensaje), 'Borrar srv-a (usado) se rechaza');
+          s.run('PROPONER_CAMBIO', { actor: 'ana', cambio: { tipo: 'DESACTIVAR_SERVICIO', servicioId: 'srv-a' } });
+          s.run('APROBAR_PROPUESTA', { actor: 'bruno', propuestaId: s.estado.propuestas[0].id });
+          ok(s.estado.catalogo.servicios.find((x) => x.id === 'srv-a').activo === false, 'Se puede desactivar');
+          ok(s.estado.registros[0].lineas[0].servicioId === 'srv-a', 'La consulta confirmada conserva la línea');
+          const sumar = s.probar('SUMAR_SERVICIO', { servicioId: 'srv-a' });
+          ok(!sumar.ok && sumar.error.codigo === 'SERVICIO_INACTIVO', 'Ya no se puede sumar a una consulta nueva');
+          const libre = s.probar('PROPONER_CAMBIO', { actor: 'ana', cambio: { tipo: 'BORRAR_SERVICIO', servicioId: 'srv-b' } });
+          ok(libre.ok, 'Un servicio sin usar (srv-b) sí se puede proponer borrar');
+        }],
+        ['P19', 'Resumen e indicadores: cuadran con el filtro y sin datos no muestran 0', (ok) => {
+          const vacio = resumenRegistros([]);
+          ok(vacio.cantidad === 0 && vacio.total === null && vacio.promedio === null, 'Sin datos: total y promedio vacíos (se muestra «—»), no 0');
+          const s = sesion();
+          confirmar(s, ['srv-a'], { ...FORM, nombre: 'Café Uno' });
+          confirmar(s, ['srv-b'], { ...FORM, nombre: 'Tienda Dos' });
+          const filtrada = filtrarRegistros(s.estado.registros, { busqueda: 'cafe' });
+          const r = resumenRegistros(filtrada);
+          ok(filtrada.length === 1 && r.total === 100 && r.promedio === 100, 'Filtro «cafe»: 1 consulta, total 100');
+          const todas = resumenRegistros(filtrarRegistros(s.estado.registros, {}));
+          ok(todas.total === s.estado.registros.reduce((t, x) => t + x.total, 0) && todas.promedio === 150, 'Sin filtro: total 300 = suma de registros; promedio 150');
+        }],
+      ];
+
+      let ultimo = null;
+      function ejecutar() {
+        const resultados = PRUEBAS.map(([id, nombre]) => ({ id, nombre, estado: 'no ejecutada', comprobaciones: [], mensaje: '' }));
+        PRUEBAS.forEach(([, , prueba], i) => {
+          const res = resultados[i];
+          const ok = (condicion, texto) => res.comprobaciones.push({ ok: !!condicion, texto });
+          try {
+            prueba(ok);
+            if (res.comprobaciones.length === 0) { res.estado = 'falló'; res.mensaje = 'La prueba no hizo ninguna comprobación.'; }
+            else res.estado = res.comprobaciones.every((c) => c.ok) ? 'pasó' : 'falló';
+          } catch (e) {
+            res.estado = 'falló'; res.mensaje = 'Error al ejecutar: ' + (e && e.message ? e.message : String(e));
+          }
+        });
+        ultimo = {
+          fecha: new Date().toISOString(),
+          total: resultados.length,
+          pasaron: resultados.filter((r) => r.estado === 'pasó').length,
+          fallaron: resultados.filter((r) => r.estado === 'falló').length,
+          noEjecutadas: resultados.filter((r) => r.estado === 'no ejecutada').length,
+          resultados,
+        };
+        try { console.table(resultados.map((r) => ({ id: r.id, estado: r.estado, prueba: r.nombre }))); } catch (e) { /* sin consola */ }
+        return ultimo;
+      }
+      // Texto para copiar (al README, por ejemplo)
+      function comoTexto(inf = ultimo) {
+        if (!inf) return 'Las pruebas todavía no se ejecutaron.';
+        const lineas = ['Resultados de la suite (' + fechaHora(inf.fecha) + '): ' + inf.pasaron + ' de ' + inf.total + ' pasaron, ' + inf.fallaron + ' fallaron, ' + inf.noEjecutadas + ' no ejecutadas.'];
+        inf.resultados.forEach((r) => {
+          lineas.push((r.estado === 'pasó' ? '✓' : r.estado === 'falló' ? '✗' : '–') + ' ' + r.id + ' ' + r.nombre + ' [' + r.estado + ']' + (r.mensaje ? ' — ' + r.mensaje : ''));
+          r.comprobaciones.forEach((c) => lineas.push('    ' + (c.ok ? 'ok ' : 'NO ') + c.texto));
+        });
+        return lineas.join('\n');
+      }
+      return { ejecutar, comoTexto, lista: () => PRUEBAS.map(([id, nombre]) => ({ id, nombre })) };
+    })();
+    window.TxerreraPruebas = TxerreraPruebas;
+
+    // Zona «Pruebas automáticas» del pie
+    function ZonaPruebas() {
+      const [informe, setInforme] = React.useState(null);
+      const [copiado, setCopiado] = React.useState('');
+      const lista = informe ? informe.resultados : TxerreraPruebas.lista().map((x) => ({ ...x, estado: 'no ejecutada', comprobaciones: [] }));
+      async function copiar() {
+        const texto = TxerreraPruebas.comoTexto(informe);
+        try { await navigator.clipboard.writeText(texto); setCopiado('Resultados copiados.'); }
+        catch (e) {
+          const t = document.createElement('textarea'); t.value = texto; document.body.appendChild(t); t.select();
+          let ok = false; try { ok = document.execCommand('copy'); } catch (err) { ok = false; }
+          t.remove(); setCopiado(ok ? 'Resultados copiados.' : 'No se pudo copiar automáticamente.');
+        }
+      }
+      const icono = (e) => (e === 'pasó' ? '✓' : e === 'falló' ? '✗' : '–');
+      const color = (e) => (e === 'pasó' ? 'text-green-400' : e === 'falló' ? 'text-red-400' : 'text-papel/50');
+      return (
+        <section className="mt-6 border border-papel/30 p-4 text-sm" aria-labelledby="titulo-pruebas">
+          <h2 id="titulo-pruebas" className="font-medium text-papel/80">Pruebas automáticas</h2>
+          <p className="mt-1 text-xs text-papel/60">
+            {lista.length} pruebas sobre datos de prueba aislados y un reloj fijo: no tocan tus datos. También se pueden ejecutar desde la consola del navegador (F12) con <code className="text-acento">TxerreraPruebas.ejecutar()</code>.
+          </p>
+          <div className="mt-3 flex flex-col sm:flex-row gap-2">
+            <button type="button" onClick={() => { setInforme(TxerreraPruebas.ejecutar()); setCopiado(''); }}
+                    className="min-h-[44px] px-4 bg-acento text-tinta font-bold hover:bg-papel transition-colors">Ejecutar pruebas</button>
+            {informe && (
+              <button type="button" onClick={copiar} className="min-h-[44px] px-4 border border-papel/60 hover:bg-papel hover:text-tinta transition-colors">Copiar resultados</button>
+            )}
+          </div>
+          {informe ? (
+            <p role="status" className={'mt-3 font-medium ' + (informe.fallaron ? 'text-red-400' : 'text-green-400')}>
+              {informe.pasaron} de {informe.total} pasaron · {informe.fallaron} fallaron · {informe.noEjecutadas} no ejecutadas · {fechaHora(informe.fecha)}
+            </p>
+          ) : <p className="mt-3 text-xs text-papel/60">Todavía no se ejecutaron: ninguna prueba se da por aprobada.</p>}
+          {copiado && <p className="mt-1 text-xs text-acento">{copiado}</p>}
+          <ul className="mt-3 space-y-1">
+            {lista.map((r) => (
+              <li key={r.id}>
+                <details>
+                  <summary className="cursor-pointer min-h-[32px] flex items-start gap-2 py-1">
+                    <span className={'font-bold w-4 shrink-0 ' + color(r.estado)}>{icono(r.estado)}</span>
+                    <span className="text-xs"><span className="text-papel/50">{r.id}</span> {r.nombre} <span className={color(r.estado)}>[{r.estado}]</span></span>
+                  </summary>
+                  <ul className="ml-6 mt-1 mb-2 space-y-0.5 text-xs text-papel/70">
+                    {r.comprobaciones.length === 0 && <li>Sin resultados: ejecutá las pruebas.</li>}
+                    {r.comprobaciones.map((c, i) => <li key={i}><span className={c.ok ? 'text-green-400' : 'text-red-400'}>{c.ok ? 'ok' : 'NO'}</span> {c.texto}</li>)}
+                    {r.mensaje && <li className="text-red-400">{r.mensaje}</li>}
+                  </ul>
+                </details>
+              </li>
+            ))}
+          </ul>
+        </section>
+      );
+    }
+
     // Zona «Tus datos» del pie: exportar, restaurar y restablecer (sin pantallas nuevas)
     function ZonaDatos({ totalConsultas, alExportar, alAplicarCopia, alRestablecer }) {
       // paso: null | 'revisando' (copia comprobada, esperando confirmación) | 'rechazada' | 'restablecer'
@@ -1991,9 +2456,9 @@
       return (
         <section className="mt-6 border border-papel/30 p-4 text-sm" aria-labelledby="titulo-tus-datos">
           <h2 id="titulo-tus-datos" className="font-medium text-papel/80">Tus datos</h2>
-          <p className="mt-1 text-xs text-papel/60">Se guardan solo en este navegador. Puedes descargar una copia o recuperarla.</p>
+          <p className="mt-1 text-xs text-papel/60">Se guardan solo en este navegador. Podés descargar una copia o recuperarla.</p>
           <div className="mt-3 grid gap-2 sm:grid-cols-3">
-            <button type="button" className={boton} onClick={() => { alExportar(); setMensaje('Copia descargada. Búscala en tu carpeta de descargas.'); }}>
+            <button type="button" className={boton} onClick={() => { alExportar(); setMensaje('Copia descargada. Buscala en tu carpeta de descargas.'); }}>
               Exportar copia (JSON)
             </button>
             <button type="button" className={boton} onClick={() => { setMensaje(''); entrada.current && entrada.current.click(); }}>
@@ -2018,15 +2483,15 @@
 
           {paso === 'revisando' && copia && (
             <div role="status" className="mt-4 border-2 border-acento p-4">
-              <p className="font-medium">La copia es válida. Revisa lo que contiene antes de restaurarla:</p>
+              <p className="font-medium">La copia es válida. Revisá lo que contiene antes de restaurarla:</p>
               <ul className="mt-2 list-disc pl-5 text-xs space-y-1">
                 <li>{copia.resumen.servicios} servicios (versión {copia.resumen.versionCatalogo} del catálogo)</li>
                 <li>{copia.resumen.consultas} consultas confirmadas{copia.resumen.codigos ? ' (' + copia.resumen.codigos + ')' : ''}</li>
                 <li>Consulta en curso: {copia.resumen.enCurso} {copia.resumen.enCurso === 1 ? 'servicio' : 'servicios'}</li>
                 <li>Cupos: {copia.resumen.meses.join(' · ')}</li>
-                {copia.resumen.migrado && <li>Es del formato anterior (versión 1): se convertirá al formato actual.</li>}
+                {copia.resumen.migrado && <li>Es del formato anterior (versión 1): se va a convertir al formato actual.</li>}
               </ul>
-              <p className="mt-3 text-xs text-yellow-300">Restaurar reemplaza todos tus datos actuales ({totalConsultas} consultas confirmadas) por los de la copia.</p>
+              <p className="mt-3 text-xs text-mostaza">Restaurar reemplaza todos tus datos actuales ({totalConsultas} consultas confirmadas) por los de la copia.</p>
               <div className="mt-3 flex flex-col sm:flex-row gap-2">
                 <button type="button" onClick={confirmarRestauracion}
                         className="min-h-[44px] px-4 bg-acento text-tinta font-bold hover:bg-papel transition-colors">Confirmar restauración</button>
@@ -2036,15 +2501,15 @@
           )}
 
           {paso === 'restablecer' && (
-            <div role="alert" className="mt-4 border-2 border-yellow-300 p-4">
+            <div role="alert" className="mt-4 border-2 border-mostaza p-4">
               <p className="font-medium">¿Restablecer los datos de ejemplo?</p>
               <p className="mt-1 text-xs text-papel/80">
                 Se borrarán tus {totalConsultas} consultas confirmadas y la consulta en curso, y volverán los precios y cupos de ejemplo.
-                Si quieres conservarlas, exporta antes una copia.
+                Si querés conservarlas, exportá antes una copia.
               </p>
               <div className="mt-3 flex flex-col sm:flex-row gap-2">
                 <button type="button" onClick={confirmarRestablecer}
-                        className="min-h-[44px] px-4 bg-yellow-300 text-tinta font-bold hover:bg-papel transition-colors">Sí, restablecer</button>
+                        className="min-h-[44px] px-4 bg-mostaza text-tinta font-bold hover:bg-papel transition-colors">Sí, restablecer</button>
                 <button type="button" className={boton} onClick={() => { setPaso(null); setMensaje('No se restableció nada.'); }}>Cancelar</button>
               </div>
             </div>
@@ -2061,10 +2526,10 @@
         <footer className="bg-tinta text-papel px-4 sm:px-8 py-12">
           <div className="max-w-7xl mx-auto">
             <p className="font-titulo font-bold uppercase leading-[0.85]">
-              <span className="block pb-[0.14em] tracking-tighter text-[18vw] lg:text-[11rem]">Serena<span className="text-acento">/</span></span>
-              <span className="block mt-2 tracking-[0.12em] text-acento text-[5.8vw] lg:text-[3.5rem]">Design &amp; Branding</span>
+              <span className="block pb-[0.14em] tracking-tighter text-[16vw] lg:text-[10rem]">Txerrera<span className="text-acento">/</span></span>
+              <span className="block mt-2 tracking-[0.12em] text-acento text-[7vw] lg:text-[4rem]">Estudio creativo</span>
             </p>
-            <p className="mt-6 font-titulo text-xs sm:text-sm uppercase tracking-[0.25em] text-papel/60">Estudio de diseño · La Serena, Chile</p>
+            <p className="mt-6 font-titulo text-xs sm:text-sm uppercase tracking-[0.25em] text-papel/60">Estudio creativo · Chile</p>
             <p className="mt-10 pt-6 border-t border-papel/20 text-xs text-papel/50">
               Demostración con datos ficticios. Precios y plazos orientativos, no confirmados.
             </p>
@@ -2083,12 +2548,14 @@
             <ZonaDatos totalConsultas={totalConsultas} alExportar={alExportar}
                        alAplicarCopia={alAplicarCopia} alRestablecer={alRestablecer} />
 
+            <ZonaPruebas />
+
             {/* Herramientas de la demo (para revisar el proyecto) */}
             <details className="mt-6 border border-papel/30 text-sm">
               <summary className="cursor-pointer min-h-[44px] px-4 flex items-center font-medium text-papel/80">Herramientas de la demo</summary>
               <div className="px-4 pb-4">
-                <p className="text-xs text-papel/60">Versión actual del catálogo: {versionCatalogo}. Para cambiar precios, usa el editor de configuración.</p>
-                <button type="button" onClick={() => { alSimularFallo(); setMensaje('Listo: la próxima acción que guarde datos (sumar, quitar, confirmar…) fallará a propósito, una sola vez.'); }}
+                <p className="text-xs text-papel/60">Versión actual del catálogo: {versionCatalogo}. Para cambiar precios, usá el editor de configuración.</p>
+                <button type="button" onClick={() => { alSimularFallo(); setMensaje('Listo: la próxima acción que guarde datos (sumar, quitar, confirmar…) va a fallar a propósito, una sola vez.'); }}
                         className="mt-4 min-h-[44px] px-4 border border-papel/60 hover:bg-papel hover:text-tinta transition-colors">
                   Simular fallo en el próximo guardado
                 </button>
@@ -2120,30 +2587,20 @@
       // Si el guardado falla, no se aplica nada (el estado anterior queda intacto).
       function enviarAlMotor(tipo, datos, id) {
         const anterior = estadoRef.current;
-        const sinCambios = (codigo, mensaje) => ({ ok: false, estado: anterior, error: { codigo, mensaje, campos: {} } });
-
-        // Sin guardado posible: se puede armar la consulta, pero no confirmarla
-        if (!puedeGuardarRef.current && tipo === 'CONFIRMAR_CONSULTA') {
-          return sinCambios('SIN_GUARDADO', 'No podemos confirmar tu consulta porque este navegador no permite guardar datos (o los datos guardados están dañados). Tu consulta sigue aquí; prueba en otra ventana que no sea privada.');
+        const respuesta = ejecutarYGuardar({
+          estado: anterior, formulario: datosRef.current,
+          comando: { id: id || nuevoIdComando(), tipo, datos },
+          alm: almacen, puedeGuardar: puedeGuardarRef.current,
+        });
+        if (!respuesta.ok) {
+          if (respuesta.error.codigo === 'GUARDADO_FALLIDO') setAviso('falloAccion');
+          return respuesta;
         }
-
-        const comando = { id: id || nuevoIdComando(), tipo, datos };
-        const respuesta = Motor.ejecutar(anterior, comando);
-        if (!respuesta.ok || respuesta.estado === anterior) return respuesta; // rechazado o sin cambios
-
-        if (puedeGuardarRef.current) {
-          const formularioAGuardar = tipo === 'CONFIRMAR_CONSULTA' ? FORMULARIO_VACIO : datosRef.current;
-          const guardado = almacen.guardar({ ...respuesta.estado, formulario: formularioAGuardar }, { esAccion: true });
-          if (!guardado) {
-            setAviso('falloAccion');
-            return sinCambios('GUARDADO_FALLIDO', tipo === 'CONFIRMAR_CONSULTA'
-              ? 'No pudimos guardar tu consulta en el navegador, así que no se confirmó ni se reservó ningún cupo. Tus datos siguen aquí: inténtalo de nuevo.'
-              : 'No pudimos guardar el cambio en el navegador, así que no se aplicó. Todo sigue como antes: inténtalo de nuevo.');
-          }
-          setAviso(null);
+        if (respuesta.estado !== anterior) {
+          if (puedeGuardarRef.current) setAviso(null);
+          estadoRef.current = respuesta.estado;
+          setEstado(respuesta.estado);
         }
-        estadoRef.current = respuesta.estado;
-        setEstado(respuesta.estado);
         return respuesta;
       }
       function nuevoIdComando() {
@@ -2200,7 +2657,7 @@
         const blob = new Blob([JSON.stringify(copia, null, 2)], { type: 'application/json' });
         const enlace = document.createElement('a');
         enlace.href = URL.createObjectURL(blob);
-        enlace.download = 'serena-copia-' + new Date().toISOString().slice(0, 10) + '.json';
+        enlace.download = 'txerrera-copia-' + new Date().toISOString().slice(0, 10) + '.json';
         document.body.appendChild(enlace);
         enlace.click();
         enlace.remove();
@@ -2256,7 +2713,7 @@
 
         if (!respuesta.ok) {
           // Rechazado: nada cambió. Se muestran los errores y se conserva lo escrito.
-          setTocados({ nombre: true, sector: true, mes: true, comentario: true });
+          setTocados({ nombre: true, rubro: true, mes: true, comentario: true });
           setErrorConfirmacion(respuesta.error.mensaje);
           return;
         }
@@ -2325,7 +2782,7 @@
     }
 
     // El motor queda disponible para las pruebas (se puede usar sin pasar por botones)
-    window.SerenaMotor = Motor;
+    window.TxerreraMotor = Motor;
 
     ReactDOM.createRoot(document.getElementById('raiz')).render(<App />);
   </script>
