@@ -121,28 +121,30 @@
        Las acciones internas llevan «actor» y el motor comprueba su permiso.
        --------------------------------------------------------- */
     const PERSONAS = [
-      { id: 'ana',   nombre: 'Ana',   rol: 'editora' },
+      { id: 'ana',   nombre: 'Ana',   rol: 'operacion' },
       { id: 'bruno', nombre: 'Bruno', rol: 'revisor' },
-      { id: 'carla', nombre: 'Carla', rol: 'auditora' },
+      { id: 'carla', nombre: 'Carla', rol: 'auditor' },
     ];
     const ROLES = {
-      editora:  { nombre: 'Editora',  descripcion: 'Propone cambios en el catálogo y los cupos. No aprueba ni corrige consultas.' },
-      revisor:  { nombre: 'Revisor',  descripcion: 'Aprueba o rechaza propuestas ajenas. Corrige y da de baja consultas.' },
-      auditora: { nombre: 'Auditora', descripcion: 'Solo consulta: ve la bandeja, el historial y las propuestas, y exporta. No cambia nada.' },
+      operacion: { nombre: 'Operación', descripcion: 'Usa los flujos del catálogo y propone cambios: en servicios, cupos y consultas (correcciones, cierres y bajas). No decide.' },
+      revisor:   { nombre: 'Revisor',   descripcion: 'Decide las propuestas: aprueba o rechaza correcciones, cierres, bajas y cambios del catálogo. Nunca las que creó él mismo.' },
+      auditor:   { nombre: 'Auditor',   descripcion: 'Consulta la conciliación, el historial y las propuestas, y exporta. No cambia datos.' },
     };
-    // Qué comandos internos puede ejecutar cada rol
+    // Qué comandos internos puede ejecutar cada rol (el motor lo comprueba)
     const PERMISOS = {
-      editora:  ['PROPONER_CAMBIO'],
-      revisor:  ['APROBAR_PROPUESTA', 'RECHAZAR_PROPUESTA', 'CORREGIR_REGISTRO', 'DAR_DE_BAJA'],
-      auditora: [],
+      operacion: ['PROPONER_CAMBIO'],
+      revisor:   ['APROBAR_PROPUESTA', 'RECHAZAR_PROPUESTA'],
+      auditor:   [],
     };
-    const COMANDOS_INTERNOS = ['PROPONER_CAMBIO', 'APROBAR_PROPUESTA', 'RECHAZAR_PROPUESTA', 'CORREGIR_REGISTRO', 'DAR_DE_BAJA'];
+    const COMANDOS_INTERNOS = ['PROPONER_CAMBIO', 'APROBAR_PROPUESTA', 'RECHAZAR_PROPUESTA'];
     const buscarPersona = (id) => PERSONAS.find((x) => x.id === id);
     const puede = (personaId, tipo) => { const x = buscarPersona(personaId); return !!x && PERMISOS[x.rol].includes(tipo); };
     const nombreConRol = (personaId) => { const x = buscarPersona(personaId); return x ? x.nombre + ' (' + ROLES[x.rol].nombre + ')' : 'desconocido'; };
 
     // Estados de una consulta confirmada
-    const ESTADOS_REGISTRO = { confirmada: 'Confirmada', baja: 'Dada de baja' };
+    // confirmada -> cerrada (el estudio la atendió; conserva su cupo)
+    // confirmada -> baja (no se borra; libera su cupo)
+    const ESTADOS_REGISTRO = { confirmada: 'Confirmada', cerrada: 'Cerrada', baja: 'Dada de baja' };
 
     // Rubros (a qué se dedica el emprendimiento). Lista cerrada.
     const RUBROS = ['Gastronomía', 'Comercio', 'Salud y bienestar', 'Turismo',
@@ -267,8 +269,42 @@
       return estado.registros.filter((r) => r.lineas.some((l) => l.servicioId === servicioId)).length;
     }
 
+    // Mensaje fijo de revisión desactualizada (el motor lo convierte en el código REVISION_DESACTUALIZADA)
+    const MSG_REVISION = 'La consulta cambió desde que se preparó la propuesta (revisión desactualizada). Hay que volver a revisarla y proponer de nuevo.';
+    const buscarRegistro = (estado, id) => estado.registros.find((r) => r.id === id);
+    const nombreCampo = { nombre: 'Emprendimiento', rubro: 'Rubro', mes: 'Mes de inicio', comentario: 'Comentario' };
+    const mostrarValor = (c, v) => (c === 'mes' && v ? nombreMes(v) : (v || '(vacío)'));
+    // Valores corregidos de una consulta y lista de cambios «antes/después»
+    function calcularCorreccion(r, pedidos) {
+      const permitidos = ['nombre', 'rubro', 'mes', 'comentario'];
+      const nuevos = { ...r.datos };
+      permitidos.forEach((c) => { if (pedidos && pedidos[c] !== undefined) nuevos[c] = c === 'rubro' || c === 'mes' ? pedidos[c] : String(pedidos[c]).trim(); });
+      const cambios = {};
+      permitidos.forEach((c) => { if ((nuevos[c] || '') !== (r.datos[c] || '')) cambios[c] = { antes: r.datos[c] || '', despues: nuevos[c] || '' }; });
+      return { nuevos, cambios };
+    }
+
     function validarCambio(estado, cambio) {
       if (!cambio || typeof cambio !== 'object') return 'El cambio no es válido.';
+      // Cambios sobre una consulta confirmada
+      if (['CORREGIR_REGISTRO', 'DAR_DE_BAJA', 'CERRAR_REGISTRO'].includes(cambio.tipo)) {
+        const r = buscarRegistro(estado, cambio.registroId);
+        if (!r) return 'Esa consulta no existe.';
+        const estadoTxt = '«' + (ESTADOS_REGISTRO[r.estado] || r.estado) + '»';
+        if (cambio.tipo === 'CORREGIR_REGISTRO' && r.estado !== 'confirmada') return 'Solo se pueden corregir consultas confirmadas (esta está ' + estadoTxt + ').';
+        if (cambio.tipo === 'CERRAR_REGISTRO' && r.estado !== 'confirmada') return 'Solo se pueden cerrar consultas confirmadas (esta está ' + estadoTxt + ').';
+        if (cambio.tipo === 'DAR_DE_BAJA' && r.estado !== 'confirmada') return 'Solo se pueden dar de baja consultas confirmadas (esta está ' + estadoTxt + ').';
+        if ((r.revision || 1) !== cambio.revision) return MSG_REVISION;
+        if (cambio.tipo === 'CORREGIR_REGISTRO') {
+          const { nuevos, cambios } = calcularCorreccion(r, cambio.cambios);
+          if (Object.keys(cambios).length === 0) return 'No hay ningún cambio que proponer.';
+          // Se vuelve a comprobar TODO, con los cupos como quedarían sin esta consulta
+          const cuposSinEsta = estado.cupos.map((c) => (c.mes === r.datos.mes ? { ...c, ocupados: Math.max(0, c.ocupados - 1) } : c));
+          const errores = validarDatosConsulta(nuevos, cuposSinEsta);
+          if (Object.keys(errores).length > 0) return 'Los datos corregidos no son válidos: ' + Object.values(errores).join(' ');
+        }
+        return null;
+      }
       const servicio = cambio.servicioId ? estado.catalogo.servicios.find((s) => s.id === cambio.servicioId) : null;
       switch (cambio.tipo) {
         case 'EDITAR_SERVICIO': {
@@ -326,9 +362,39 @@
     }
 
     // Aplica un cambio YA validado. Los cambios del catálogo crean una versión nueva.
-    function aplicarCambio(estado, cambio) {
+    // ctx: { ahora, nuevoId, propuesta, decisor } (para dejar rastro en la consulta)
+    function aplicarCambio(estado, cambio, ctx = {}) {
       const catalogoNuevo = (servicios) => ({ ...estado, catalogo: { version: estado.catalogo.version + 1, servicios } });
       const servicios = estado.catalogo.servicios;
+      // Cambios sobre una consulta confirmada: no se reescribe lo anterior
+      if (['CORREGIR_REGISTRO', 'DAR_DE_BAJA', 'CERRAR_REGISTRO'].includes(cambio.tipo)) {
+        const i = estado.registros.findIndex((x) => x.id === cambio.registroId);
+        const r = estado.registros[i];
+        const prop = ctx.propuesta || {};
+        const quien = 'propuesta por ' + nombreConRol(prop.creadaPor) + ' y aprobada por ' + nombreConRol(ctx.decisor);
+        const motivo = prop.motivo || '';
+        let registro; let cupos = estado.cupos;
+        if (cambio.tipo === 'CORREGIR_REGISTRO') {
+          const { nuevos, cambios } = calcularCorreccion(r, cambio.cambios);
+          const ajuste = { id: ctx.nuevoId('aj'), fecha: ctx.ahora, motivo, cambios, revisionAnterior: r.revision || 1,
+                           propuestaId: prop.id, propuestoPor: prop.creadaPor, aprobadoPor: ctx.decisor };
+          const resumen = Object.entries(cambios).map(([c, v]) => nombreCampo[c] + ': ' + mostrarValor(c, v.antes) + ' → ' + mostrarValor(c, v.despues)).join('; ');
+          registro = { ...r, datosOriginales: r.datosOriginales || r.datos, datos: nuevos, ajustes: [...(r.ajustes || []), ajuste],
+                       historial: [...(r.historial || []), { fecha: ctx.ahora, accion: 'Corrección ' + quien + ' (' + resumen + '). Motivo: ' + motivo }] };
+          if (cambios.mes) cupos = cupos.map((c) => (c.mes === cambios.mes.antes ? { ...c, ocupados: Math.max(0, c.ocupados - 1) }
+                                                  : c.mes === cambios.mes.despues ? { ...c, ocupados: c.ocupados + 1 } : c));
+        } else if (cambio.tipo === 'DAR_DE_BAJA') {
+          registro = { ...r, estado: 'baja', fechaBaja: ctx.ahora, motivoBaja: motivo, propuestaBaja: prop.id,
+                       historial: [...(r.historial || []), { fecha: ctx.ahora, accion: 'Baja ' + quien + '. Motivo: ' + motivo + '. Se liberó el cupo de ' + nombreMes(r.datos.mes) + '.' }] };
+          cupos = cupos.map((c) => (c.mes === r.datos.mes ? { ...c, ocupados: Math.max(0, c.ocupados - 1) } : c));
+        } else {
+          registro = { ...r, estado: 'cerrada', fechaCierre: ctx.ahora, motivoCierre: motivo, propuestaCierre: prop.id,
+                       historial: [...(r.historial || []), { fecha: ctx.ahora, accion: 'Cierre (consulta atendida) ' + quien + '. Motivo: ' + motivo + '. Conserva su cupo.' }] };
+        }
+        registro = { ...registro, revision: (r.revision || 1) + 1 };
+        const registros = estado.registros.slice(); registros[i] = registro;
+        return { ...estado, registros, cupos };
+      }
       switch (cambio.tipo) {
         case 'EDITAR_SERVICIO': {
           const campos = { ...cambio.campos };
@@ -353,6 +419,15 @@
 
     // Texto «antes → después» de un cambio (vista previa). Usa el estado indicado como «antes».
     function describirCambio(estado, cambio) {
+      if (['CORREGIR_REGISTRO', 'DAR_DE_BAJA', 'CERRAR_REGISTRO'].includes(cambio.tipo)) {
+        const r = buscarRegistro(estado, cambio.registroId);
+        if (!r) return ['Consulta inexistente'];
+        const quien = r.codigo + ' (' + r.datos.nombre + ')';
+        if (cambio.tipo === 'DAR_DE_BAJA') return ['Baja de ' + quien + ': deja de contarse y libera el cupo de ' + nombreMes(r.datos.mes)];
+        if (cambio.tipo === 'CERRAR_REGISTRO') return ['Cierre de ' + quien + ': consulta atendida; conserva su cupo'];
+        const { cambios } = calcularCorreccion(r, cambio.cambios);
+        return ['Corrección de ' + quien + ':', ...Object.entries(cambios).map(([c, v]) => nombreCampo[c] + ': ' + mostrarValor(c, v.antes) + ' → ' + mostrarValor(c, v.despues))];
+      }
       const s = cambio.servicioId ? estado.catalogo.servicios.find((x) => x.id === cambio.servicioId) : null;
       const nombre = s ? s.nombre : (cambio.servicioId || '');
       switch (cambio.tipo) {
@@ -468,90 +543,26 @@
           };
         },
 
-        // Corregir una consulta confirmada: crea un AJUSTE vinculado y vuelve a comprobar todo
-        CORREGIR_REGISTRO(estado, datos, reloj) {
-          const i = estado.registros.findIndex((r) => r.id === datos.registroId);
-          if (i < 0) return fallo('REGISTRO_INEXISTENTE', 'Esa consulta no existe.');
-          const r = estado.registros[i];
-          if (r.estado !== 'confirmada') return fallo('REGISTRO_NO_EDITABLE', 'Solo se pueden corregir consultas confirmadas (esta está «' + (ESTADOS_REGISTRO[r.estado] || r.estado) + '»).');
-          if ((r.revision || 1) !== datos.revision) {
-            return fallo('REVISION_DESACTUALIZADA', 'Esta consulta cambió mientras la editabas. Cerrá el formulario y volvé a abrirlo para ver la versión actual.');
-          }
-          const motivo = String(datos.motivo || '').trim();
-          if (motivo.length < 5) return fallo('MOTIVO_OBLIGATORIO', 'Escribí el motivo de la corrección (mínimo 5 caracteres).', { motivo: 'Escribí el motivo (mínimo 5 caracteres).' });
-
-          // Valores nuevos (solo campos permitidos)
-          const permitidos = ['nombre', 'rubro', 'mes', 'comentario'];
-          const nuevos = { ...r.datos };
-          permitidos.forEach((c) => { if (datos.cambios && datos.cambios[c] !== undefined) nuevos[c] = c === 'rubro' || c === 'mes' ? datos.cambios[c] : String(datos.cambios[c]).trim(); });
-          const cambios = {};
-          permitidos.forEach((c) => { if ((nuevos[c] || '') !== (r.datos[c] || '')) cambios[c] = { antes: r.datos[c] || '', despues: nuevos[c] || '' }; });
-          if (Object.keys(cambios).length === 0) return fallo('SIN_CAMBIOS', 'No hay ningún cambio que guardar.');
-
-          // Revalidar TODO con los cupos como quedarían sin esta consulta
-          const cuposSinEsta = estado.cupos.map((c) => (c.mes === r.datos.mes ? { ...c, ocupados: Math.max(0, c.ocupados - 1) } : c));
-          const errores = validarDatosConsulta(nuevos, cuposSinEsta);
-          if (Object.keys(errores).length > 0) return fallo('DATOS_INVALIDOS', 'No se guardó la corrección: ' + Object.values(errores).join(' '), errores);
-
-          const ahora = reloj.ahora();
-          const ajuste = { id: reloj.nuevoId('aj'), fecha: ahora, motivo, cambios, revisionAnterior: r.revision || 1, autor: datos.actor };
-          const describir = (c, v) => (c === 'mes' ? nombreMes(v) : (v || '(vacío)'));
-          const resumenCambios = Object.entries(cambios).map(([c, v]) => c + ': ' + describir(c, v.antes) + ' → ' + describir(c, v.despues)).join('; ');
-          const registro = {
-            ...r,
-            datosOriginales: r.datosOriginales || r.datos,   // lo original se conserva siempre
-            datos: nuevos,                                     // valores vigentes
-            ajustes: [...(r.ajustes || []), ajuste],
-            historial: [...(r.historial || []), { fecha: ahora, accion: 'Corrección por ' + nombreConRol(datos.actor) + ' (' + resumenCambios + '). Motivo: ' + motivo }],
-            revision: (r.revision || 1) + 1,
-          };
-          // Mover el cupo si cambió el mes
-          let cupos = estado.cupos;
-          if (cambios.mes) {
-            cupos = cupos.map((c) => {
-              if (c.mes === cambios.mes.antes) return { ...c, ocupados: Math.max(0, c.ocupados - 1) };
-              if (c.mes === cambios.mes.despues) return { ...c, ocupados: c.ocupados + 1 };
-              return c;
-            });
-          }
-          const registros = estado.registros.slice(); registros[i] = registro;
-          return { estado: { ...estado, registros, cupos }, resultado: { registroId: r.id, ajusteId: ajuste.id, revision: registro.revision } };
-        },
-
-        // Dar de baja: no se borra; conserva código e historial y libera su cupo
-        DAR_DE_BAJA(estado, datos, reloj) {
-          const i = estado.registros.findIndex((r) => r.id === datos.registroId);
-          if (i < 0) return fallo('REGISTRO_INEXISTENTE', 'Esa consulta no existe.');
-          const r = estado.registros[i];
-          if (r.estado === 'baja') return fallo('YA_DADA_DE_BAJA', 'Esta consulta ya estaba dada de baja.');
-          if ((r.revision || 1) !== datos.revision) {
-            return fallo('REVISION_DESACTUALIZADA', 'Esta consulta cambió mientras la revisabas. Volvé a abrirla para ver la versión actual.');
-          }
-          const motivo = String(datos.motivo || '').trim();
-          if (motivo.length < 5) return fallo('MOTIVO_OBLIGATORIO', 'Escribí el motivo de la baja (mínimo 5 caracteres).', { motivo: 'Escribí el motivo (mínimo 5 caracteres).' });
-          const ahora = reloj.ahora();
-          const registro = {
-            ...r, estado: 'baja', fechaBaja: ahora, motivoBaja: motivo, bajaPor: datos.actor,
-            historial: [...(r.historial || []), { fecha: ahora, accion: 'Dada de baja por ' + nombreConRol(datos.actor) + '. Motivo: ' + motivo + '. Se liberó el cupo de ' + nombreMes(r.datos.mes) + '.' }],
-            revision: (r.revision || 1) + 1,
-          };
-          const cupos = estado.cupos.map((c) => (c.mes === r.datos.mes ? { ...c, ocupados: Math.max(0, c.ocupados - 1) } : c));
-          const registros = estado.registros.slice(); registros[i] = registro;
-          return { estado: { ...estado, registros, cupos }, resultado: { registroId: r.id, revision: registro.revision } };
-        },
-
-        // Proponer un cambio de configuración: queda PENDIENTE y no mueve nada
+        // Proponer un cambio (catálogo, cupos o una consulta confirmada): queda PENDIENTE y no mueve nada
         PROPONER_CAMBIO(estado, datos, reloj) {
-          const motivo = validarCambio(estado, datos.cambio);
-          if (motivo) return fallo('CAMBIO_INVALIDO', motivo);
+          const motivoTxt = String(datos.motivo || '').trim();
+          if (motivoTxt.length < 5) return fallo('MOTIVO_OBLIGATORIO', 'Escribí el motivo de la propuesta (mínimo 5 caracteres).', { motivo: 'Escribí el motivo (mínimo 5 caracteres).' });
+          const problema = validarCambio(estado, datos.cambio);
+          if (problema) return fallo(problema === MSG_REVISION ? 'REVISION_DESACTUALIZADA' : 'CAMBIO_INVALIDO', problema);
+          const c = datos.cambio;
+          const sobreRegistro = ['CORREGIR_REGISTRO', 'DAR_DE_BAJA', 'CERRAR_REGISTRO'].includes(c.tipo);
           const propuesta = {
             id: reloj.nuevoId('prop'),
-            cambio: datos.cambio,
-            vistaPrevia: describirCambio(estado, datos.cambio),
+            cambio: c,
+            motivo: motivoTxt,
+            entidad: sobreRegistro ? 'registro' : c.tipo === 'CAMBIAR_CAPACIDAD' ? 'cupo' : 'catalogo',
+            registroId: sobreRegistro ? c.registroId : undefined,
+            revisionPartida: sobreRegistro ? c.revision : undefined,     // versión de partida de la consulta
+            basadaEnVersion: estado.catalogo.version,                    // versión de partida del catálogo
+            vistaPrevia: describirCambio(estado, c),
             estado: 'pendiente',
             creadaPor: datos.actor,
             fecha: reloj.ahora(),
-            basadaEnVersion: estado.catalogo.version,
           };
           return { estado: { ...estado, propuestas: [...(estado.propuestas || []), propuesta] }, resultado: { propuestaId: propuesta.id } };
         },
@@ -564,10 +575,10 @@
           const prop = lista[i];
           if (prop.estado !== 'pendiente') return fallo('PROPUESTA_RESUELTA', 'Esa propuesta ya fue ' + (prop.estado === 'aprobada' ? 'aprobada' : 'rechazada') + '.');
           if (prop.creadaPor === datos.actor) return fallo('AUTOAPROBACION', 'Quien crea una propuesta no puede aprobarla.');
-          const motivo = validarCambio(estado, prop.cambio);
-          if (motivo) return fallo('CAMBIO_YA_NO_VALIDO', 'No se puede aprobar: ' + motivo + ' La propuesta sigue pendiente; podés rechazarla.');
+          const problema = validarCambio(estado, prop.cambio);
+          if (problema) return fallo(problema === MSG_REVISION ? 'REVISION_DESACTUALIZADA' : 'CAMBIO_YA_NO_VALIDO', 'No se puede aprobar: ' + problema + ' La propuesta sigue pendiente; podés rechazarla.');
           const ahora = reloj.ahora();
-          const aplicado = aplicarCambio(estado, prop.cambio);
+          const aplicado = aplicarCambio(estado, prop.cambio, { ahora, nuevoId: reloj.nuevoId, propuesta: prop, decisor: datos.actor });
           const propuestas = lista.slice();
           propuestas[i] = { ...prop, estado: 'aprobada', resueltaPor: datos.actor, fechaResolucion: ahora, versionResultante: aplicado.catalogo.version };
           return { estado: { ...aplicado, propuestas }, resultado: { propuestaId: prop.id, versionCatalogo: aplicado.catalogo.version } };
@@ -1358,10 +1369,12 @@
     // Quita tildes y mayúsculas para buscar («cafe» encuentra «Café»)
     function normalizar(t) { return String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase(); }
 
-    function filtrarRegistros(registros, { busqueda = '', desde = '', hasta = '', estado = 'todas' } = {}) {
+    // estado: 'activas' (por defecto: oculta las bajas), 'baja' o 'todas'
+    function filtrarRegistros(registros, { busqueda = '', desde = '', hasta = '', estado = 'activas' } = {}) {
       const q = normalizar(busqueda.trim());
       return registros.filter((r) => {
-        if (estado !== 'todas' && r.estado !== estado) return false;
+        if (estado === 'activas' && r.estado === 'baja') return false;
+        if (estado !== 'todas' && estado !== 'activas' && r.estado !== estado) return false;
         const dia = diaLocal(r.fecha);
         if (desde && dia < desde) return false;
         if (hasta && dia > hasta) return false;
@@ -1413,6 +1426,18 @@
       // «Confirmar» no pulsa sin querer un botón de esta pantalla.
       const [listo, setListo] = React.useState(false);
       React.useEffect(() => { const t = setTimeout(() => setListo(true), 600); return () => clearTimeout(t); }, []);
+      const [copiado, setCopiado] = React.useState('');
+      async function copiarTexto() {
+        const texto = textoParaCompartir(registro);
+        try { await navigator.clipboard.writeText(texto); setCopiado('Texto copiado. Pegalo donde quieras.'); }
+        catch (e) {
+          // Alternativa para navegadores que no permiten el portapapeles moderno
+          const t = document.createElement('textarea'); t.value = texto; document.body.appendChild(t); t.select();
+          let ok = false; try { ok = document.execCommand('copy'); } catch (err) { ok = false; }
+          t.remove();
+          setCopiado(ok ? 'Texto copiado. Pegalo donde quieras.' : 'No se pudo copiar automáticamente. Probá con «Enviar por WhatsApp».');
+        }
+      }
       if (!registro) return null;
       return (
         <main className="px-4 sm:px-8 pt-28 pb-16 min-h-[70vh]">
@@ -1459,14 +1484,19 @@
                 </svg>
                 Enviar por WhatsApp
               </a>
+              <button type="button" onClick={copiarTexto}
+                      className="inline-flex items-center justify-center gap-3 min-h-[52px] px-6 border-2 border-tinta font-titulo font-bold hover:bg-tinta hover:text-papel transition-colors">
+                Copiar texto
+              </button>
               <button type="button" onClick={() => irA('catalogo', 'catalogo')}
                       className="inline-flex items-center justify-center gap-3 min-h-[52px] px-6 border-2 border-tinta font-titulo font-bold hover:bg-tinta hover:text-papel transition-colors">
                 Volver al catálogo <span aria-hidden="true">→</span>
               </button>
             </div>
             <p className="mt-3 text-xs text-tinta/60">
-              WhatsApp se va a abrir con tu consulta ya escrita. Vos elegís a quién enviarla.
+              WhatsApp se va a abrir con tu consulta ya escrita. Vos elegís a quién enviarla. Si preferís otro medio, usá «Copiar texto» y pegalo donde quieras. Nada se envía solo.
             </p>
+            {copiado && <p role="status" className="mt-2 text-sm font-medium text-petroleo">{copiado}</p>}
           </div>
         </main>
       );
@@ -1491,54 +1521,66 @@
       );
     }
 
-    // Formulario de corrección o baja dentro del detalle (sin pantalla nueva)
-    function AccionesRegistro({ registro, cupos, alEnviar, actor }) {
-      const [modo, setModo] = React.useState(null); // null | 'corregir' | 'baja'
-      const [revision, setRevision] = React.useState(null);
+    // Propuestas de corrección, cierre o baja dentro del detalle (sin pantalla nueva)
+    function AccionesRegistro({ registro, cupos, propuestas, alEnviar, actor }) {
+      const [modo, setModo] = React.useState(null); // null | 'corregir' | 'cerrar' | 'baja'
       const [form, setForm] = React.useState(null);
       const [motivo, setMotivo] = React.useState('');
       const [error, setError] = React.useState('');
       const [hecho, setHecho] = React.useState('');
-      const campo = 'mt-1 w-full min-h-[44px] px-3 bg-white border-2 border-tinta text-base outline-none focus:border-acento';
+      const campo = 'mt-1 w-full min-h-[44px] px-3 bg-blanco border-2 border-tinta text-base outline-none focus:border-acento';
+      const pendientes = (propuestas || []).filter((x) => x.estado === 'pendiente' && x.registroId === registro.id);
+      const puedeProponer = puede(actor, 'PROPONER_CAMBIO');
 
       function abrir(m) {
-        setModo(m); setRevision(registro.revision || 1); setError(''); setHecho(''); setMotivo('');
+        setModo(m); setError(''); setHecho(''); setMotivo('');
         setForm({ nombre: registro.datos.nombre, rubro: registro.datos.rubro, mes: registro.datos.mes, comentario: registro.datos.comentario || '' });
       }
-      function cerrar() { setModo(null); setError(''); }
+      const tipos = { corregir: 'CORREGIR_REGISTRO', cerrar: 'CERRAR_REGISTRO', baja: 'DAR_DE_BAJA' };
+      const titulos = { corregir: 'Proponer corrección', cerrar: 'Proponer cierre', baja: 'Proponer baja' };
+      const cambio = modo ? { tipo: tipos[modo], registroId: registro.id, revision: registro.revision || 1, ...(modo === 'corregir' ? { cambios: form } : {}) } : null;
+      const vista = cambio ? describirCambio({ registros: [registro], cupos, catalogo: { servicios: [] } }, cambio) : [];
+      const hayCambios = modo !== 'corregir' || vista.length > 1;
 
-      // Vista previa de los cambios
-      const etiquetas = { nombre: 'Emprendimiento', rubro: 'Rubro', mes: 'Mes de inicio', comentario: 'Comentario' };
-      const mostrar = (c, v) => (c === 'mes' ? nombreMes(v) : (v || '(vacío)'));
-      const cambios = form ? Object.keys(etiquetas).filter((c) => (String(form[c] || '').trim()) !== (registro.datos[c] || '')) : [];
-
-      function guardar() {
-        const r = modo === 'corregir'
-          ? alEnviar('CORREGIR_REGISTRO', { actor, registroId: registro.id, revision, cambios: form, motivo })
-          : alEnviar('DAR_DE_BAJA', { actor, registroId: registro.id, revision, motivo });
+      function enviar() {
+        const r = alEnviar('PROPONER_CAMBIO', { actor, cambio, motivo });
         if (!r.ok) { setError(r.error.mensaje); return; }
-        setHecho(modo === 'corregir' ? 'Corrección guardada como ajuste. Lo original se conserva.' : 'Consulta dada de baja. Se liberó su cupo.');
+        setHecho('Propuesta enviada. Queda pendiente hasta que un revisor la decida; mientras tanto la consulta no cambia.');
         setModo(null);
       }
 
-      if (registro.estado !== 'confirmada') return null;
-      if (!puede(actor, 'CORREGIR_REGISTRO') && !puede(actor, 'DAR_DE_BAJA')) {
-        return <p className="mt-5 text-xs text-tinta/60 border-l-4 border-tinta/30 pl-3">Como {nombreConRol(actor)} podés ver esta consulta, pero no corregirla ni darla de baja.</p>;
-      }
       return (
         <div className="mt-5">
-          {!modo && (
-            <div className="flex flex-wrap gap-2">
-              <button type="button" onClick={() => abrir('corregir')} className="min-h-[44px] px-4 border-2 border-tinta font-medium hover:bg-tinta hover:text-papel">Corregir</button>
-              <button type="button" onClick={() => abrir('baja')} className="min-h-[44px] px-4 border-2 border-tinta font-medium hover:bg-tinta hover:text-papel">Dar de baja</button>
+          {/* Propuestas pendientes sobre esta consulta */}
+          {pendientes.length > 0 && (
+            <div className="mb-4">
+              <p className="text-xs uppercase tracking-widest text-tinta/60">Propuestas pendientes sobre esta consulta</p>
+              <ul className="mt-2 space-y-2">
+                {pendientes.map((x) => <TarjetaPropuesta key={x.id + '-' + actor} prop={x} actor={actor} alEnviar={alEnviar} />)}
+              </ul>
             </div>
           )}
-          {hecho && !modo && <p role="status" className="mt-2 text-sm text-petroleo font-medium">{hecho}</p>}
 
-          {modo && form && (
-            <div className="border-2 border-tinta bg-white p-4">
-              <p className="font-titulo font-bold text-lg">{modo === 'corregir' ? 'Corregir ' + registro.codigo : 'Dar de baja ' + registro.codigo}</p>
-              {modo === 'corregir' ? (
+          {registro.estado !== 'confirmada' ? (
+            <p className="text-xs text-tinta/60 border-l-4 border-tinta/30 pl-3">
+              Esta consulta está «{ESTADOS_REGISTRO[registro.estado]}»: ya no admite correcciones, cierres ni bajas.
+            </p>
+          ) : !puedeProponer ? (
+            <p className="text-xs text-tinta/60 border-l-4 border-tinta/30 pl-3">
+              {puede(actor, 'APROBAR_PROPUESTA')
+                ? 'Como ' + nombreConRol(actor) + ' decidís las propuestas sobre esta consulta' + (pendientes.length ? '.' : ': por ahora no hay ninguna pendiente.') + ' Las propone Operación.'
+                : 'Como ' + nombreConRol(actor) + ' podés ver esta consulta y su historial, pero no cambiarla.'}
+            </p>
+          ) : !modo ? (
+            <div className="flex flex-wrap gap-2">
+              <button type="button" onClick={() => abrir('corregir')} className="min-h-[44px] px-4 border-2 border-tinta font-medium hover:bg-tinta hover:text-blanco">Proponer corrección</button>
+              <button type="button" onClick={() => abrir('cerrar')} className="min-h-[44px] px-4 border-2 border-tinta font-medium hover:bg-tinta hover:text-blanco">Proponer cierre</button>
+              <button type="button" onClick={() => abrir('baja')} className="min-h-[44px] px-4 border-2 border-tinta font-medium hover:bg-tinta hover:text-blanco">Proponer baja</button>
+            </div>
+          ) : (
+            <div className="border-2 border-tinta bg-blanco p-4">
+              <p className="font-titulo font-bold text-lg">{titulos[modo]} · {registro.codigo}</p>
+              {modo === 'corregir' && (
                 <>
                   <p className="mt-1 text-xs text-tinta/60">Los servicios y precios no se cambian: son los aplicados al confirmar.</p>
                   <label className="block mt-3 text-sm font-medium">Emprendimiento
@@ -1564,45 +1606,38 @@
                     <textarea rows={2} maxLength={LIMITES.comentarioMax} value={form.comentario} onChange={(e) => setForm({ ...form, comentario: e.target.value })} className={campo + ' py-2'} />
                   </label>
                 </>
-              ) : (
-                <p className="mt-1 text-sm">La consulta no se borra: queda como «Dada de baja», conserva su código e historial y libera el cupo de {nombreMes(registro.datos.mes)}.</p>
               )}
+              {modo === 'cerrar' && <p className="mt-1 text-sm">Cerrar significa que el estudio ya atendió la consulta. Conserva su código, su historial y su cupo.</p>}
+              {modo === 'baja' && <p className="mt-1 text-sm">La consulta no se borra: queda como «Dada de baja», conserva su código e historial, deja de contarse y libera el cupo de {nombreMes(registro.datos.mes)}.</p>}
               <label className="block mt-3 text-sm font-medium">Motivo *
-                <input value={motivo} onChange={(e) => setMotivo(e.target.value)} placeholder={modo === 'corregir' ? 'Ej.: el cliente pidió empezar en febrero' : 'Ej.: el cliente desistió'} className={campo} />
+                <input value={motivo} onChange={(e) => setMotivo(e.target.value)}
+                       placeholder={modo === 'corregir' ? 'Ej.: el cliente pidió empezar en febrero' : modo === 'cerrar' ? 'Ej.: le enviamos el presupuesto final' : 'Ej.: el cliente desistió'} className={campo} />
               </label>
-
-              {modo === 'corregir' && (
-                <div className="mt-3 text-sm">
-                  <p className="text-xs uppercase tracking-widest text-tinta/60">Vista previa</p>
-                  {cambios.length === 0 ? <p className="text-tinta/60">Todavía no hay cambios.</p> : (
-                    <ul className="mt-1 space-y-1">
-                      {cambios.map((c) => <li key={c}><span className="font-medium">{etiquetas[c]}:</span> {mostrar(c, registro.datos[c])} → <span className="font-semibold">{mostrar(c, String(form[c]).trim())}</span></li>)}
-                    </ul>
-                  )}
-                </div>
-              )}
-
+              <div className="mt-3 text-sm">
+                <p className="text-xs uppercase tracking-widest text-tinta/60">Vista previa</p>
+                {hayCambios ? <ul className="mt-1 space-y-1">{vista.map((x, i) => <li key={i}>{x}</li>)}</ul> : <p className="text-tinta/60">Todavía no hay cambios.</p>}
+              </div>
               {error && <p role="alert" className="mt-3 p-3 border-2 border-red-600 bg-red-50 text-red-800 text-sm font-medium">{error}</p>}
               <div className="mt-4 flex flex-col sm:flex-row gap-2">
-                <button type="button" onClick={guardar} className="min-h-[44px] px-4 bg-tinta text-papel font-bold hover:bg-acento hover:text-tinta">
-                  {modo === 'corregir' ? 'Guardar corrección' : 'Confirmar baja'}
-                </button>
-                <button type="button" onClick={cerrar} className="min-h-[44px] px-4 border-2 border-tinta font-medium">Cancelar</button>
+                <button type="button" onClick={enviar} disabled={!hayCambios}
+                        className="min-h-[44px] px-4 bg-tinta text-blanco font-bold hover:bg-acento hover:text-tinta disabled:opacity-40 disabled:cursor-not-allowed">Enviar propuesta</button>
+                <button type="button" onClick={() => { setModo(null); setError(''); }} className="min-h-[44px] px-4 border-2 border-tinta font-medium">Cancelar</button>
               </div>
             </div>
           )}
+          {hecho && !modo && <p role="status" className="mt-2 text-sm text-petroleo font-medium">{hecho}</p>}
         </div>
       );
     }
 
-    function PantallaBandeja({ registros, cupos, alEnviar, irA, actor, alCambiarActor }) {
-      const [filtros, setFiltros] = React.useState({ busqueda: '', desde: '', hasta: '', estado: 'todas' });
+    function PantallaBandeja({ registros, cupos, propuestas, alEnviar, irA, actor, alCambiarActor }) {
+      const [filtros, setFiltros] = React.useState({ busqueda: '', desde: '', hasta: '', estado: 'activas' });
       const [abierto, setAbierto] = React.useState(null);
       const cambiarFiltro = (campo, valor) => setFiltros((f) => ({ ...f, [campo]: valor }));
       // Más recientes primero
       const lista = filtrarRegistros(registros, filtros).slice().sort((a, b) => (a.fecha < b.fecha ? 1 : -1));
       const resumen = resumenRegistros(lista);
-      const hayFiltros = filtros.busqueda || filtros.desde || filtros.hasta || filtros.estado !== 'todas';
+      const hayFiltros = filtros.busqueda || filtros.desde || filtros.hasta || filtros.estado !== 'activas';
       const nombreArea = (id) => (AREAS.find((a) => a.id === id) || {}).nombre || id;
       const campo = 'mt-1 w-full min-h-[44px] px-3 bg-white border-2 border-tinta text-base outline-none focus:border-acento';
 
@@ -1622,9 +1657,11 @@
               </label>
               <label className="text-sm font-medium">Estado
                 <select value={filtros.estado} onChange={(e) => cambiarFiltro('estado', e.target.value)} className={campo}>
-                  <option value="todas">Todas</option>
+                  <option value="activas">Activas (confirmadas y cerradas)</option>
                   <option value="confirmada">Confirmadas</option>
+                  <option value="cerrada">Cerradas</option>
                   <option value="baja">Dadas de baja</option>
+                  <option value="todas">Todas (incluye bajas)</option>
                 </select>
               </label>
               <div className="grid grid-cols-2 gap-2 sm:col-span-2 lg:col-span-2">
@@ -1637,7 +1674,7 @@
               </div>
             </div>
             {hayFiltros && (
-              <button type="button" onClick={() => setFiltros({ busqueda: '', desde: '', hasta: '', estado: 'todas' })}
+              <button type="button" onClick={() => setFiltros({ busqueda: '', desde: '', hasta: '', estado: 'activas' })}
                       className="mt-2 min-h-[44px] text-sm font-medium underline underline-offset-4 hover:text-acento-texto">
                 Quitar filtros
               </button>
@@ -1651,15 +1688,15 @@
               </div>
               <div className="px-4 py-3 flex items-baseline justify-between gap-3 border-b sm:border-b-0 sm:border-r sm:block border-tinta">
                 <dt className="text-[11px] uppercase tracking-widest text-tinta/60">Total estimado</dt>
-                <dd className="sm:mt-1 font-titulo font-bold text-2xl whitespace-nowrap">{resumen.total === null ? '—' : formatoCLP(resumen.total)}</dd>
+                <dd className="sm:mt-1 font-titulo font-bold text-2xl whitespace-nowrap">{resumen.total === null ? 'Sin datos' : formatoCLP(resumen.total)}</dd>
               </div>
               <div className="px-4 py-3 flex items-baseline justify-between gap-3 sm:block">
                 <dt className="text-[11px] uppercase tracking-widest text-tinta/60">Promedio por consulta</dt>
-                <dd className="sm:mt-1 font-titulo font-bold text-2xl whitespace-nowrap">{resumen.promedio === null ? '—' : formatoCLP(resumen.promedio)}</dd>
+                <dd className="sm:mt-1 font-titulo font-bold text-2xl whitespace-nowrap">{resumen.promedio === null ? 'Sin datos' : formatoCLP(resumen.promedio)}</dd>
               </div>
             </dl>
             <p className="mt-2 text-xs text-tinta/60">
-              {resumen.cantidad === 0 ? 'Sin datos para calcular total y promedio.' : 'Calculado sobre las ' + resumen.cantidad + ' consultas de la lista (precios «desde» aplicados al confirmar).'}
+              {resumen.cantidad === 0 ? 'Sin datos para calcular total y promedio.' : 'Calculado sobre las ' + resumen.cantidad + ' consultas de la lista (precios «desde» aplicados al confirmar)' + (filtros.estado === 'activas' ? '; las bajas no se cuentan.' : '.')}
             </p>
 
             {/* Listado */}
@@ -1681,7 +1718,7 @@
                         <div className="flex-1 min-w-0">
                           <div className="flex flex-wrap items-center gap-2">
                             <span className="font-titulo font-bold text-lg">{r.codigo}</span>
-                            <span className={'text-[11px] uppercase tracking-widest px-2 py-0.5 ' + (r.estado === 'baja' ? 'bg-stone-300 text-tinta' : 'bg-acento text-tinta')}>
+                            <span className={'text-[11px] uppercase tracking-widest px-2 py-0.5 ' + (r.estado === 'baja' ? 'bg-stone-300 text-tinta' : r.estado === 'cerrada' ? 'bg-petroleo text-blanco' : 'bg-acento text-tinta')}>
                               {ESTADOS_REGISTRO[r.estado] || r.estado}
                             </span>
                           </div>
@@ -1721,7 +1758,7 @@
                               <li key={i} className="text-xs break-words"><span className="text-tinta/60">{fechaHora(h.fecha)}</span> · {h.accion}</li>
                             ))}
                           </ol>
-                          <AccionesRegistro key={r.id + '-' + actor} registro={r} cupos={cupos} alEnviar={alEnviar} actor={actor} />
+                          <AccionesRegistro key={r.id + '-' + actor} registro={r} cupos={cupos} propuestas={propuestas} alEnviar={alEnviar} actor={actor} />
                         </div>
                       )}
                     </li>
@@ -1742,6 +1779,7 @@
 
     // Formulario para proponer cambios en un servicio
     function FormServicio({ servicio, alProponer, alCerrar }) {
+      const [motivo, setMotivo] = React.useState('');
       const [f, setF] = React.useState({
         nombre: servicio.nombre, precio: String(servicio.precioDesde), plazo: String(servicio.plazoDias), incluye: servicio.incluye.join('\n'),
       });
@@ -1758,7 +1796,7 @@
       const hayCambios = Object.keys(campos).length > 0;
 
       function enviar() {
-        const r = alProponer(cambio);
+        const r = alProponer(cambio, motivo);
         if (!r.ok) setError(r.error.mensaje); else alCerrar('Propuesta enviada. Queda pendiente hasta que un revisor la apruebe.');
       }
       return (
@@ -1778,6 +1816,9 @@
           <label className="block mt-3 font-medium">Esto incluye (una línea por punto, máximo 6)
             <textarea rows={4} value={f.incluye} onChange={(e) => setF({ ...f, incluye: e.target.value })} className={campo + ' py-2'} />
           </label>
+          <label className="block mt-3 font-medium">Motivo de la propuesta *
+            <input value={motivo} onChange={(e) => setMotivo(e.target.value)} placeholder="Ej.: ajuste de precios para el próximo trimestre" className={campo} />
+          </label>
           <p className="mt-3 text-xs uppercase tracking-widest text-tinta/60">Vista previa</p>
           {hayCambios ? (
             <ul className="mt-1 space-y-1">{describirCambio({ catalogo: { servicios: [servicio] }, cupos: [] }, cambio).map((x, i) => <li key={i}>{x}</li>)}</ul>
@@ -1795,6 +1836,7 @@
     // Formulario para proponer un servicio nuevo
     function FormAlta({ estado, alProponer, alCerrar }) {
       const [f, setF] = React.useState({ nombre: '', area: AREAS[0].id, precio: '', plazo: '', incluye: '' });
+      const [motivo, setMotivo] = React.useState('');
       const [error, setError] = React.useState('');
       const campo = 'mt-1 w-full min-h-[44px] px-3 bg-white border-2 border-tinta text-base outline-none focus:border-acento';
       const servicio = {
@@ -1805,7 +1847,7 @@
       const cambio = { tipo: 'ALTA_SERVICIO', servicio };
       const completo = f.nombre.trim() && f.precio && f.plazo && servicio.incluye.length;
       function enviar() {
-        const r = alProponer(cambio);
+        const r = alProponer(cambio, motivo);
         if (!r.ok) setError(r.error.mensaje); else alCerrar('Propuesta de servicio nuevo enviada. Queda pendiente hasta que un revisor la apruebe.');
       }
       return (
@@ -1829,6 +1871,9 @@
           </div>
           <label className="block mt-3 font-medium">Esto incluye (una línea por punto, máximo 6)
             <textarea rows={3} value={f.incluye} onChange={(e) => setF({ ...f, incluye: e.target.value })} className={campo + ' py-2'} />
+          </label>
+          <label className="block mt-3 font-medium">Motivo de la propuesta *
+            <input value={motivo} onChange={(e) => setMotivo(e.target.value)} placeholder="Ej.: sumamos un servicio que nos piden seguido" className={campo} />
           </label>
           <p className="mt-3 text-xs uppercase tracking-widest text-tinta/60">Vista previa</p>
           {completo ? (
@@ -1856,7 +1901,12 @@
       return (
         <li className="border-2 border-tinta bg-white p-4 text-sm">
           <ul className="space-y-1 font-medium">{prop.vistaPrevia.map((x, i) => <li key={i}>{x}</li>)}</ul>
-          <p className="mt-2 text-xs text-tinta/60">Propuesta por {nombreConRol(prop.creadaPor)} · {fechaHora(prop.fecha)} · sobre la versión {prop.basadaEnVersion} del catálogo</p>
+          {prop.motivo && <p className="mt-2"><span className="text-xs uppercase tracking-widest text-tinta/60">Motivo: </span>{prop.motivo}</p>}
+          <p className="mt-2 text-xs text-tinta/60">
+            Propuesta por {nombreConRol(prop.creadaPor)} · {fechaHora(prop.fecha)} · {prop.entidad === 'registro'
+              ? 'sobre la revisión ' + prop.revisionPartida + ' de la consulta'
+              : 'sobre la versión ' + prop.basadaEnVersion + ' del catálogo'}
+          </p>
           {esMia && <p className="mt-2 text-xs border-l-4 border-acento pl-2">Es tu propuesta: otra persona debe aprobarla.</p>}
           {!esMia && !puedeResolver && <p className="mt-2 text-xs text-tinta/60">Solo un revisor puede aprobarla o rechazarla.</p>}
           {!esMia && puedeResolver && !rechazando && (
@@ -1885,11 +1935,12 @@
     // Fila de un mes con su capacidad
     function FilaCupo({ cupo, actor, alProponer, pendiente }) {
       const [valor, setValor] = React.useState(String(cupo.capacidad));
+      const [motivo, setMotivo] = React.useState('');
       const [msg, setMsg] = React.useState('');
       const n = parseInt(valor, 10);
       const aviso = Number.isNaN(n) ? '' : n < cupo.ocupados ? 'No puede ser menor que ' + cupo.ocupados + ' (consultas ya confirmadas).' : '';
       function enviar() {
-        const r = alProponer({ tipo: 'CAMBIAR_CAPACIDAD', mes: cupo.mes, capacidad: n });
+        const r = alProponer({ tipo: 'CAMBIAR_CAPACIDAD', mes: cupo.mes, capacidad: n }, motivo);
         setMsg(r.ok ? 'Propuesta enviada.' : r.error.mensaje);
       }
       return (
@@ -1904,6 +1955,10 @@
               <label className="text-xs font-medium">Nueva capacidad
                 <input value={valor} inputMode="numeric" onChange={(e) => { setValor(e.target.value.replace(/\D/g, '')); setMsg(''); }}
                        className="mt-1 block w-24 min-h-[44px] px-3 bg-white border-2 border-tinta text-base outline-none focus:border-acento" />
+              </label>
+              <label className="text-xs font-medium flex-1 min-w-[180px]">Motivo *
+                <input value={motivo} onChange={(e) => { setMotivo(e.target.value); setMsg(''); }} placeholder="Ej.: sumamos una diseñadora"
+                       className="mt-1 block w-full min-h-[44px] px-3 bg-white border-2 border-tinta text-base outline-none focus:border-acento" />
               </label>
               <button type="button" onClick={enviar} disabled={Number.isNaN(n) || n === cupo.capacidad}
                       className="min-h-[44px] px-4 border-2 border-tinta font-medium hover:bg-tinta hover:text-papel disabled:opacity-40 disabled:cursor-not-allowed">Proponer</button>
@@ -1923,7 +1978,11 @@
       const pendientes = propuestas.filter((x) => x.estado === 'pendiente');
       const resueltas = propuestas.filter((x) => x.estado !== 'pendiente').slice().reverse();
       const puedeProponer = puede(actor, 'PROPONER_CAMBIO');
-      const proponer = (cambio) => alEnviar('PROPONER_CAMBIO', { actor, cambio });
+      const proponer = (cambio, motivo) => alEnviar('PROPONER_CAMBIO', { actor, cambio, motivo });
+      // Acción rápida (desactivar, reactivar, borrar) que pide motivo antes de enviarse
+      const [rapida, setRapida] = React.useState(null); // { servicioId, tipo }
+      const [motivoRapida, setMotivoRapida] = React.useState('');
+      const etiquetaRapida = { DESACTIVAR_SERVICIO: 'Proponer desactivar', REACTIVAR_SERVICIO: 'Proponer reactivar', BORRAR_SERVICIO: 'Proponer borrar' };
       const hayPendiente = (pred) => pendientes.some((x) => pred(x.cambio));
       const decir = (id, texto) => setMensajes((m) => ({ ...m, [id]: texto }));
 
@@ -1976,18 +2035,28 @@
                             <div className="mt-2 flex flex-wrap gap-2">
                               <button type="button" onClick={() => { setEditando(s.id); decir(s.id, ''); }}
                                       className="min-h-[44px] px-3 border-2 border-tinta font-medium hover:bg-tinta hover:text-papel">Proponer cambios</button>
-                              <button type="button"
-                                      onClick={() => { const r = proponer({ tipo: s.activo === false ? 'REACTIVAR_SERVICIO' : 'DESACTIVAR_SERVICIO', servicioId: s.id });
-                                                       decir(s.id, r.ok ? 'Propuesta enviada. Queda pendiente hasta que un revisor la apruebe.' : r.error.mensaje); }}
-                                      className="min-h-[44px] px-3 border-2 border-tinta font-medium hover:bg-tinta hover:text-papel">
-                                {s.activo === false ? 'Proponer reactivar' : 'Proponer desactivar'}
-                              </button>
-                              <button type="button"
-                                      onClick={() => { const r = proponer({ tipo: 'BORRAR_SERVICIO', servicioId: s.id });
-                                                       decir(s.id, r.ok ? 'Propuesta de borrado enviada. Queda pendiente hasta que un revisor la apruebe.' : r.error.mensaje); }}
-                                      className="min-h-[44px] px-3 border-2 border-tinta font-medium hover:bg-tinta hover:text-papel">
-                                Proponer borrar
-                              </button>
+                              {[s.activo === false ? 'REACTIVAR_SERVICIO' : 'DESACTIVAR_SERVICIO', 'BORRAR_SERVICIO'].map((tipo) => (
+                                <button key={tipo} type="button" onClick={() => { setRapida({ servicioId: s.id, tipo }); setMotivoRapida(''); decir(s.id, ''); }}
+                                        className="min-h-[44px] px-3 border-2 border-tinta font-medium hover:bg-tinta hover:text-papel">
+                                  {etiquetaRapida[tipo]}
+                                </button>
+                              ))}
+                            </div>
+                          )}
+                          {rapida && rapida.servicioId === s.id && (
+                            <div className="mt-3 border-2 border-tinta bg-blanco p-3">
+                              <p className="font-medium">{describirCambio(estado, rapida).join(' ')}</p>
+                              <label className="block mt-2 text-xs font-medium">Motivo de la propuesta *
+                                <input value={motivoRapida} onChange={(e) => setMotivoRapida(e.target.value)} placeholder="Ej.: ya no ofrecemos este servicio"
+                                       className="mt-1 w-full min-h-[44px] px-3 bg-blanco border-2 border-tinta text-base outline-none focus:border-acento" />
+                              </label>
+                              <div className="mt-2 flex flex-col sm:flex-row gap-2">
+                                <button type="button" onClick={() => { const r = proponer(rapida, motivoRapida);
+                                                                       decir(s.id, r.ok ? 'Propuesta enviada. Queda pendiente hasta que un revisor la apruebe.' : r.error.mensaje);
+                                                                       if (r.ok) setRapida(null); }}
+                                        className="min-h-[44px] px-4 bg-tinta text-blanco font-bold hover:bg-acento hover:text-tinta">Enviar propuesta</button>
+                                <button type="button" onClick={() => setRapida(null)} className="min-h-[44px] px-4 border-2 border-tinta font-medium">Cancelar</button>
+                              </div>
                             </div>
                           )}
                           {puedeProponer && usos > 0 && editando !== s.id && (
@@ -2022,7 +2091,8 @@
                       <p className="font-medium">{x.vistaPrevia.join(' · ')}</p>
                       <p className="mt-1 text-xs text-tinta/60">
                         {x.estado === 'aprobada' ? 'Aprobada' : 'Rechazada'} por {nombreConRol(x.resueltaPor)} · {fechaHora(x.fechaResolucion)}
-                        {x.estado === 'aprobada' && x.versionResultante ? ' · catálogo versión ' + x.versionResultante : ''}
+                        {x.estado === 'aprobada' && x.entidad !== 'registro' && x.versionResultante ? ' · catálogo versión ' + x.versionResultante : ''}
+                        {x.motivo ? ' · Motivo de la propuesta: ' + x.motivo : ''}
                         {x.motivoRechazo ? ' · Motivo: ' + x.motivoRechazo : ''} · propuesta por {nombreConRol(x.creadaPor)}
                       </p>
                     </li>
@@ -2088,6 +2158,12 @@
         return s.run('CONFIRMAR_CONSULTA', { formulario: form, versionCatalogoRevisada: s.estado.consulta.versionCatalogo });
       }
       const igual = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+      // Operación (Ana) propone un cambio sobre una consulta y el Revisor (Bruno) lo aprueba
+      function proponerSobre(s, tipo, registroId, extra = {}, motivo = 'Pedido del cliente') {
+        const reg = s.estado.registros.find((r) => r.id === registroId);
+        return s.run('PROPONER_CAMBIO', { actor: 'ana', motivo, cambio: { tipo, registroId, revision: reg.revision || 1, ...extra } });
+      }
+      const aprobarUltima = (s, actor = 'bruno') => s.run('APROBAR_PROPUESTA', { actor, propuestaId: s.estado.propuestas[s.estado.propuestas.length - 1].id });
 
       const PRUEBAS = [
         ['P01', 'Caso «Lista de diseño con identidad estable»: el mismo id dos veces conserva una línea; 100 + 200 = 300 y se mantiene al cambiar el catálogo', (ok) => {
@@ -2102,7 +2178,7 @@
           ok(reg.lineas.every((l) => l.cantidad === 1 && l.cantidadMaxima === 1), 'Cantidades guardadas: 1 (máximo permitido 1)');
           ok(reg.versionCatalogo === 1, 'Guarda la versión 1 del catálogo');
           // Cambio posterior del catálogo por el circuito real: propuesta de Ana, aprobación de Bruno
-          s.run('PROPONER_CAMBIO', { actor: 'ana', cambio: { tipo: 'EDITAR_SERVICIO', servicioId: 'srv-a', campos: { precioDesde: 150 } } });
+          s.run('PROPONER_CAMBIO', { actor: 'ana', motivo: 'Motivo de prueba', cambio: { tipo: 'EDITAR_SERVICIO', servicioId: 'srv-a', campos: { precioDesde: 150 } } });
           const ap = s.run('APROBAR_PROPUESTA', { actor: 'bruno', propuestaId: s.estado.propuestas[0].id });
           ok(ap.ok && s.estado.catalogo.version === 2, 'El catálogo pasa a la versión 2 (A = 150)');
           ok(s.estado.registros[0].total === 300 && s.estado.registros[0].lineas.map((l) => l.precioAplicado).join('+') === '100+200', 'La consulta confirmada sigue en 300 (100 + 200)');
@@ -2138,7 +2214,7 @@
         ['P05', 'Revisión desactualizada del catálogo: se rechaza, conserva el estado y muestra la condición', (ok) => {
           const s = sesion();
           s.run('SUMAR_SERVICIO', { servicioId: 'srv-a' });
-          s.run('PROPONER_CAMBIO', { actor: 'ana', cambio: { tipo: 'EDITAR_SERVICIO', servicioId: 'srv-a', campos: { precioDesde: 120 } } });
+          s.run('PROPONER_CAMBIO', { actor: 'ana', motivo: 'Motivo de prueba', cambio: { tipo: 'EDITAR_SERVICIO', servicioId: 'srv-a', campos: { precioDesde: 120 } } });
           s.run('APROBAR_PROPUESTA', { actor: 'bruno', propuestaId: s.estado.propuestas[0].id });
           const antes = JSON.stringify(s.estado);
           const r = s.probar('CONFIRMAR_CONSULTA', { formulario: FORM, versionCatalogoRevisada: 1 });
@@ -2149,14 +2225,20 @@
           const c = s.run('CONFIRMAR_CONSULTA', { formulario: FORM, versionCatalogoRevisada: 2 });
           ok(c.ok && s.estado.registros[0].total === 120, 'Tras revisar, confirma con el precio nuevo (120)');
         }],
-        ['P06', 'Revisión desactualizada de una consulta confirmada: la corrección con revisión vieja se rechaza', (ok) => {
+        ['P06', 'Revisión desactualizada de una consulta confirmada: la propuesta o aprobación con revisión vieja se rechaza', (ok) => {
           const s = sesion(); confirmar(s, ['srv-a']);
           const id = s.estado.registros[0].id;
-          s.run('CORREGIR_REGISTRO', { actor: 'bruno', registroId: id, revision: 1, cambios: { comentario: 'Primera' }, motivo: 'Primera corrección' });
+          // Dos propuestas preparadas sobre la revisión 1
+          proponerSobre(s, 'CORREGIR_REGISTRO', id, { cambios: { comentario: 'Primera' } });
+          proponerSobre(s, 'CORREGIR_REGISTRO', id, { cambios: { comentario: 'Segunda' } });
+          s.run('APROBAR_PROPUESTA', { actor: 'bruno', propuestaId: s.estado.propuestas[0].id });
+          ok(s.estado.registros[0].revision === 2, 'Al aprobar la primera, la consulta pasa a la revisión 2');
           const antes = JSON.stringify(s.estado);
-          const r = s.probar('CORREGIR_REGISTRO', { actor: 'bruno', registroId: id, revision: 1, cambios: { comentario: 'Segunda' }, motivo: 'Con revisión vieja' });
-          ok(!r.ok && r.error.codigo === 'REVISION_DESACTUALIZADA', 'Rechazo REVISION_DESACTUALIZADA');
-          ok(JSON.stringify(r.estado) === antes, 'El estado confirmado queda íntegro');
+          const r = s.probar('APROBAR_PROPUESTA', { actor: 'bruno', propuestaId: s.estado.propuestas[1].id });
+          ok(!r.ok && r.error.codigo === 'REVISION_DESACTUALIZADA', 'Aprobar la segunda (revisión 1) -> REVISION_DESACTUALIZADA');
+          ok(JSON.stringify(r.estado) === antes && s.estado.propuestas[1].estado === 'pendiente', 'El estado confirmado queda íntegro y la propuesta sigue pendiente');
+          const nueva = s.probar('PROPONER_CAMBIO', { actor: 'ana', motivo: 'Con revisión vieja', cambio: { tipo: 'CORREGIR_REGISTRO', registroId: id, revision: 1, cambios: { comentario: 'Tercera' } } });
+          ok(!nueva.ok && nueva.error.codigo === 'REVISION_DESACTUALIZADA', 'Proponer sobre la revisión 1 también se rechaza');
         }],
         ['P07', 'Requisitos inválidos: no confirma sin servicios, sin nombre válido, sin rubro o sin mes', (ok) => {
           const s = sesion();
@@ -2247,73 +2329,103 @@
           const buena = comprobarCopia(JSON.stringify(valida));
           ok(buena.ok && buena.resumen.consultas === 1 && buena.resumen.codigos === 'TXE-001', 'Acepta la copia válida con su resumen (1 consulta, TXE-001)');
         }],
-        ['P14', 'Permisos de demo comprobados por el motor (sin pasar por botones)', (ok) => {
+        ['P14', 'Perfiles Operación, Revisor y Auditor comprobados por el motor (sin pasar por botones)', (ok) => {
           const s = sesion(); confirmar(s, ['srv-a']);
           const reg = s.estado.registros[0];
-          const baja = (actor) => s.probar('DAR_DE_BAJA', { actor, registroId: reg.id, revision: 1, motivo: 'Probando permisos' });
-          [['carla', 'SIN_PERMISO'], ['ana', 'SIN_PERMISO'], [undefined, 'SIN_IDENTIFICAR']].forEach(([a, cod]) => {
-            const r = baja(a); ok(!r.ok && r.error.codigo === cod && r.estado === s.estado, (a || 'nadie') + ' no puede dar de baja (' + cod + ')');
+          const cambio = { tipo: 'DAR_DE_BAJA', registroId: reg.id, revision: 1 };
+          const t = (actor, tipo, datos) => s.probar(tipo, { actor, ...datos });
+          [['carla', 'PROPONER_CAMBIO', 'SIN_PERMISO', 'El Auditor no puede proponer'],
+           ['bruno', 'PROPONER_CAMBIO', 'SIN_PERMISO', 'El Revisor no propone (solo decide)'],
+           [undefined, 'PROPONER_CAMBIO', 'SIN_IDENTIFICAR', 'Sin persona identificada se rechaza']].forEach(([a, tipo, cod, texto]) => {
+            const r = t(a, tipo, { cambio, motivo: 'Probando permisos' }); ok(!r.ok && r.error.codigo === cod && r.estado === s.estado, texto + ' (' + cod + ')');
           });
-          const prop = s.probar('PROPONER_CAMBIO', { actor: 'carla', cambio: { tipo: 'DESACTIVAR_SERVICIO', servicioId: 'srv-a' } });
-          ok(!prop.ok && prop.error.codigo === 'SIN_PERMISO', 'La Auditora no puede proponer');
-          // Autoaprobación: una propuesta creada por Bruno no la puede aprobar Bruno
-          const conPropia = { ...s.estado, propuestas: [{ id: 'prop-x', cambio: { tipo: 'DESACTIVAR_SERVICIO', servicioId: 'srv-a' }, vistaPrevia: [], estado: 'pendiente', creadaPor: 'bruno', fecha: FECHA_FIJA, basadaEnVersion: 1 }] };
-          const auto = Motor.ejecutar(conPropia, { id: 'z', tipo: 'APROBAR_PROPUESTA', datos: { actor: 'bruno', propuestaId: 'prop-x' } }, crearReloj());
+          const directo = s.probar('DAR_DE_BAJA', { actor: 'bruno', registroId: reg.id, revision: 1, motivo: 'Sin propuesta' });
+          ok(!directo.ok && directo.error.codigo === 'COMANDO_INVALIDO', 'Nadie da de baja directamente: no existe ese comando');
+          const sinMotivo = s.probar('PROPONER_CAMBIO', { actor: 'ana', cambio, motivo: '' });
+          ok(!sinMotivo.ok && sinMotivo.error.codigo === 'MOTIVO_OBLIGATORIO', 'Toda propuesta exige motivo');
+          s.run('PROPONER_CAMBIO', { actor: 'ana', cambio, motivo: 'El cliente desistió' });
+          const id = s.estado.propuestas[0].id;
+          [['ana', 'SIN_PERMISO', 'Operación no puede aprobar'], ['carla', 'SIN_PERMISO', 'El Auditor no puede aprobar']].forEach(([a, cod, texto]) => {
+            const r = s.probar('APROBAR_PROPUESTA', { actor: a, propuestaId: id }); ok(!r.ok && r.error.codigo === cod && r.estado === s.estado, texto);
+          });
+          const conPropia = { ...s.estado, propuestas: [{ ...s.estado.propuestas[0], creadaPor: 'bruno' }] };
+          const auto = Motor.ejecutar(conPropia, { id: 'z', tipo: 'APROBAR_PROPUESTA', datos: { actor: 'bruno', propuestaId: id } }, crearReloj());
           ok(!auto.ok && auto.error.codigo === 'AUTOAPROBACION' && auto.estado === conPropia, 'Quien crea una propuesta no puede aprobarla');
-          ok(baja('bruno').ok, 'El Revisor sí puede dar de baja');
+          const p = s.estado.propuestas[0];
+          ok(p.creadaPor === 'ana' && p.registroId === reg.id && p.revisionPartida === 1 && p.motivo === 'El cliente desistió', 'La propuesta registra creador, registro, revisión de partida y motivo');
+          ok(s.run('APROBAR_PROPUESTA', { actor: 'bruno', propuestaId: id }).ok && s.estado.propuestas[0].resueltaPor === 'bruno', 'El Revisor decide; quedan creador y decisor distintos');
         }],
         ['P15', 'Una propuesta no mueve recursos; la capacidad no baja de lo comprometido; al aprobar se revalida', (ok) => {
           const s = sesion(); confirmar(s, ['srv-a'], { ...FORM, mes: '2027-03' });
           const mar = () => s.estado.cupos.find((c) => c.mes === '2027-03');
-          const baja = s.probar('PROPONER_CAMBIO', { actor: 'ana', cambio: { tipo: 'CAMBIAR_CAPACIDAD', mes: '2027-03', capacidad: 0 } });
+          const baja = s.probar('PROPONER_CAMBIO', { actor: 'ana', motivo: 'Motivo de prueba', cambio: { tipo: 'CAMBIAR_CAPACIDAD', mes: '2027-03', capacidad: 0 } });
           ok(!baja.ok && /ya hay 1 consulta/.test(baja.error.mensaje), 'No se puede proponer capacidad 0 con 1 confirmada');
-          s.run('PROPONER_CAMBIO', { actor: 'ana', cambio: { tipo: 'CAMBIAR_CAPACIDAD', mes: '2027-03', capacidad: 1 } });
+          s.run('PROPONER_CAMBIO', { actor: 'ana', motivo: 'Motivo de prueba', cambio: { tipo: 'CAMBIAR_CAPACIDAD', mes: '2027-03', capacidad: 1 } });
           ok(mar().capacidad === 3, 'Propuesta pendiente: la capacidad sigue en 3');
           confirmar(s, ['srv-b'], { ...FORM, nombre: 'Segunda', mes: '2027-03' }); // ahora hay 2 confirmadas
           const ap = s.probar('APROBAR_PROPUESTA', { actor: 'bruno', propuestaId: s.estado.propuestas[0].id });
           ok(!ap.ok && ap.error.codigo === 'CAMBIO_YA_NO_VALIDO' && ap.estado === s.estado, 'Al aprobar se revalida y se rechaza (ya hay 2)');
-          s.run('PROPONER_CAMBIO', { actor: 'ana', cambio: { tipo: 'CAMBIAR_CAPACIDAD', mes: '2027-03', capacidad: 5 } });
+          s.run('PROPONER_CAMBIO', { actor: 'ana', motivo: 'Motivo de prueba', cambio: { tipo: 'CAMBIAR_CAPACIDAD', mes: '2027-03', capacidad: 5 } });
           s.run('APROBAR_PROPUESTA', { actor: 'bruno', propuestaId: s.estado.propuestas[1].id });
           ok(mar().capacidad === 5, 'Una propuesta válida aprobada sí se aplica (capacidad 5)');
         }],
         ['P16', 'Corrección autorizada: crea un ajuste vinculado y no reescribe los antecedentes', (ok) => {
           const s = sesion(); confirmar(s, ['srv-a'], { ...FORM, mes: '2027-03' });
           const id = s.estado.registros[0].id;
-          const r = s.run('CORREGIR_REGISTRO', { actor: 'bruno', registroId: id, revision: 1, cambios: { mes: '2027-02', nombre: 'Estudio Prueba Spa' }, motivo: 'Pedido del cliente' });
+          proponerSobre(s, 'CORREGIR_REGISTRO', id, { cambios: { mes: '2027-02', nombre: 'Estudio Prueba Spa' } });
+          ok(s.estado.registros[0].datos.mes === '2027-03' && s.estado.cupos.find((c) => c.mes === '2027-03').ocupados === 1, 'Mientras está pendiente no cambia nada');
+          const r = aprobarUltima(s);
           const reg = s.estado.registros[0];
-          ok(r.ok && reg.datos.mes === '2027-02' && reg.datos.nombre === 'Estudio Prueba Spa', 'Valores vigentes actualizados');
+          ok(r.ok && reg.datos.mes === '2027-02' && reg.datos.nombre === 'Estudio Prueba Spa', 'Al aprobar: valores vigentes actualizados');
           ok(reg.datosOriginales.mes === '2027-03' && reg.datosOriginales.nombre === 'Estudio Prueba', 'Valores originales conservados');
-          ok(reg.ajustes.length === 1 && reg.ajustes[0].cambios.mes.antes === '2027-03' && reg.ajustes[0].autor === 'bruno', 'Ajuste con antes/después, motivo y autor');
+          const aj = reg.ajustes[0];
+          ok(reg.ajustes.length === 1 && aj.cambios.mes.antes === '2027-03' && aj.propuestoPor === 'ana' && aj.aprobadoPor === 'bruno' && aj.propuestaId === s.estado.propuestas[0].id, 'Ajuste vinculado a la propuesta, con antes/después, creador y decisor');
           ok(reg.revision === 2 && reg.total === 100 && reg.lineas[0].precioAplicado === 100, 'Revisión 2; total y precio aplicado sin cambios');
           ok(s.estado.cupos.find((c) => c.mes === '2027-03').ocupados === 0 && s.estado.cupos.find((c) => c.mes === '2027-02').ocupados === 2, 'El cupo se movió de marzo a febrero');
         }],
-        ['P17', 'Baja: conserva referencia e historial y libera el cupo', (ok) => {
+        ['P17', 'Baja: conserva referencia e historial, libera el cupo y se oculta de lo activo', (ok) => {
           const s = sesion(); confirmar(s, ['srv-a'], { ...FORM, mes: '2027-03' });
           const id = s.estado.registros[0].id;
-          s.run('DAR_DE_BAJA', { actor: 'bruno', registroId: id, revision: 1, motivo: 'El cliente desistió' });
+          proponerSobre(s, 'DAR_DE_BAJA', id, {}, 'El cliente desistió');
+          aprobarUltima(s);
           const reg = s.estado.registros[0];
           ok(s.estado.registros.length === 1 && reg.codigo === 'TXE-001' && reg.estado === 'baja', 'Sigue existiendo con su código, en estado «baja»');
-          ok(reg.historial.length === 2 && /Dada de baja/.test(reg.historial[1].accion), 'El historial registra la baja');
+          ok(reg.historial.length === 2 && /Baja propuesta por Ana/.test(reg.historial[1].accion), 'El historial registra la baja, quién la propuso y quién la aprobó');
           ok(s.estado.cupos.find((c) => c.mes === '2027-03').ocupados === 0, 'Libera el cupo de marzo');
-          const otra = s.probar('DAR_DE_BAJA', { actor: 'bruno', registroId: id, revision: 2, motivo: 'Otra vez' });
-          ok(!otra.ok && otra.error.codigo === 'YA_DADA_DE_BAJA', 'No se puede dar de baja dos veces');
+          const otra = s.probar('PROPONER_CAMBIO', { actor: 'ana', motivo: 'Otra vez', cambio: { tipo: 'DAR_DE_BAJA', registroId: id, revision: 2 } });
+          ok(!otra.ok && otra.error.codigo === 'CAMBIO_INVALIDO', 'No se puede dar de baja dos veces');
+          ok(filtrarRegistros(s.estado.registros).length === 0 && resumenRegistros(filtrarRegistros(s.estado.registros)).total === null, 'Se oculta de la lista y del resumen activos');
+          ok(filtrarRegistros(s.estado.registros, { estado: 'baja' }).length === 1 && filtrarRegistros(s.estado.registros, { estado: 'todas' }).length === 1, 'Sigue disponible con el filtro «Dadas de baja» y «Todas»');
         }],
         ['P18', 'Servicios referenciados: no se pueden borrar; sí desactivar, y las consultas los conservan', (ok) => {
           const s = sesion(); confirmar(s, ['srv-a']);
-          const borrar = s.probar('PROPONER_CAMBIO', { actor: 'ana', cambio: { tipo: 'BORRAR_SERVICIO', servicioId: 'srv-a' } });
+          const borrar = s.probar('PROPONER_CAMBIO', { actor: 'ana', motivo: 'Motivo de prueba', cambio: { tipo: 'BORRAR_SERVICIO', servicioId: 'srv-a' } });
           ok(!borrar.ok && /no se puede borrar/.test(borrar.error.mensaje), 'Borrar srv-a (usado) se rechaza');
-          s.run('PROPONER_CAMBIO', { actor: 'ana', cambio: { tipo: 'DESACTIVAR_SERVICIO', servicioId: 'srv-a' } });
+          s.run('PROPONER_CAMBIO', { actor: 'ana', motivo: 'Motivo de prueba', cambio: { tipo: 'DESACTIVAR_SERVICIO', servicioId: 'srv-a' } });
           s.run('APROBAR_PROPUESTA', { actor: 'bruno', propuestaId: s.estado.propuestas[0].id });
           ok(s.estado.catalogo.servicios.find((x) => x.id === 'srv-a').activo === false, 'Se puede desactivar');
           ok(s.estado.registros[0].lineas[0].servicioId === 'srv-a', 'La consulta confirmada conserva la línea');
           const sumar = s.probar('SUMAR_SERVICIO', { servicioId: 'srv-a' });
           ok(!sumar.ok && sumar.error.codigo === 'SERVICIO_INACTIVO', 'Ya no se puede sumar a una consulta nueva');
-          const libre = s.probar('PROPONER_CAMBIO', { actor: 'ana', cambio: { tipo: 'BORRAR_SERVICIO', servicioId: 'srv-b' } });
+          const libre = s.probar('PROPONER_CAMBIO', { actor: 'ana', motivo: 'Motivo de prueba', cambio: { tipo: 'BORRAR_SERVICIO', servicioId: 'srv-b' } });
           ok(libre.ok, 'Un servicio sin usar (srv-b) sí se puede proponer borrar');
+        }],
+        ['P20', 'Cierre: la consulta atendida queda «Cerrada», conserva su cupo y ya no admite cambios', (ok) => {
+          const s = sesion(); confirmar(s, ['srv-a'], { ...FORM, mes: '2027-03' });
+          const id = s.estado.registros[0].id;
+          proponerSobre(s, 'CERRAR_REGISTRO', id, {}, 'Le enviamos el presupuesto final');
+          ok(s.estado.registros[0].estado === 'confirmada', 'Pendiente: sigue confirmada');
+          aprobarUltima(s);
+          const reg = s.estado.registros[0];
+          ok(reg.estado === 'cerrada' && reg.revision === 2 && /Cierre/.test(reg.historial[1].accion), 'Al aprobar: «Cerrada», revisión 2 y cierre en el historial');
+          ok(s.estado.cupos.find((c) => c.mes === '2027-03').ocupados === 1, 'Conserva su cupo');
+          ok(filtrarRegistros(s.estado.registros).length === 1 && filtrarRegistros(s.estado.registros, { estado: 'cerrada' }).length === 1, 'Sigue en las activas y en el filtro «Cerradas»');
+          const corr = s.probar('PROPONER_CAMBIO', { actor: 'ana', motivo: 'Corregir cerrada', cambio: { tipo: 'CORREGIR_REGISTRO', registroId: id, revision: 2, cambios: { comentario: 'x' } } });
+          ok(!corr.ok, 'Una consulta cerrada ya no admite correcciones');
         }],
         ['P19', 'Resumen e indicadores: cuadran con el filtro y sin datos no muestran 0', (ok) => {
           const vacio = resumenRegistros([]);
-          ok(vacio.cantidad === 0 && vacio.total === null && vacio.promedio === null, 'Sin datos: total y promedio vacíos (se muestra «—»), no 0');
+          ok(vacio.cantidad === 0 && vacio.total === null && vacio.promedio === null, 'Sin datos: total y promedio vacíos (se muestra «Sin datos»), no 0');
           const s = sesion();
           confirmar(s, ['srv-a'], { ...FORM, nombre: 'Café Uno' });
           confirmar(s, ['srv-b'], { ...FORM, nombre: 'Tienda Dos' });
@@ -2767,7 +2879,7 @@
             ) : vista === 'editor' ? (
               <PantallaEditor estado={estado} actor={actor} alCambiarActor={setActor} alEnviar={enviarAlMotor} />
             ) : vista === 'bandeja' ? (
-              <PantallaBandeja registros={estado.registros} cupos={estado.cupos} alEnviar={enviarAlMotor} irA={irA}
+              <PantallaBandeja registros={estado.registros} cupos={estado.cupos} propuestas={estado.propuestas} alEnviar={enviarAlMotor} irA={irA}
                                actor={actor} alCambiarActor={setActor} />
             ) : (
               <PantallaConfirmada registro={ultimaConfirmada} irA={irA} />
