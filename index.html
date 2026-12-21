@@ -651,13 +651,80 @@
         },
       };
 
-      // Punto de entrada único
+      /* ---------- Trazabilidad: entidad de cada comando y eventos que genera ---------- */
+      function entidadDelComando(tipo, datos, resultado, estado) {
+        if (['SUMAR_SERVICIO', 'QUITAR_SERVICIO', 'REVISAR_CONSULTA'].includes(tipo)) return { entidad: 'consulta', entidadId: 'en-curso' };
+        if (tipo === 'CONFIRMAR_CONSULTA') return { entidad: 'registro', entidadId: resultado ? resultado.registroId : null };
+        if (tipo === 'PROPONER_CAMBIO') return { entidad: 'propuesta', entidadId: resultado ? resultado.propuestaId : null };
+        if (tipo === 'APROBAR_PROPUESTA' || tipo === 'RECHAZAR_PROPUESTA') return { entidad: 'propuesta', entidadId: datos.propuestaId || null };
+        return { entidad: 'desconocida', entidadId: null };
+      }
+      const fotoRegistro = (r) => (r ? { estado: r.estado, revision: r.revision || 1, mes: r.datos.mes, total: r.total } : null);
+      const fotoServicio = (x) => (x ? { activo: x.activo !== false, nombre: x.nombre, precioDesde: x.precioDesde, plazoDias: x.plazoDias } : null);
+      // Lista de eventos (sin id, actor ni instante: los añade ejecutar) que describe lo que cambió
+      function construirEventos(tipo, antes, despues, datos, resultado) {
+        const ev = [];
+        const nombreServicio = (id) => { const x = antes.catalogo.servicios.find((y) => y.id === id); return x ? x.nombre : id; };
+        if (tipo === 'SUMAR_SERVICIO' || tipo === 'QUITAR_SERVICIO') {
+          ev.push({ tipo: tipo === 'SUMAR_SERVICIO' ? 'SERVICIO_SUMADO' : 'SERVICIO_QUITADO', entidad: 'consulta', entidadId: 'en-curso',
+                    estadoAnterior: { servicios: antes.consulta.ids.length }, estadoNuevo: { servicios: despues.consulta.ids.length },
+                    efecto: (tipo === 'SUMAR_SERVICIO' ? 'Se sumó «' : 'Se quitó «') + nombreServicio(datos.servicioId) + '» de la consulta en curso.' });
+        } else if (tipo === 'REVISAR_CONSULTA') {
+          ev.push({ tipo: 'CONSULTA_REVISADA', entidad: 'consulta', entidadId: 'en-curso',
+                    estadoAnterior: { versionCatalogo: antes.consulta.versionCatalogo }, estadoNuevo: { versionCatalogo: despues.consulta.versionCatalogo },
+                    efecto: 'Precios aceptados con la versión ' + despues.catalogo.version + ' del catálogo.' });
+        } else if (tipo === 'CONFIRMAR_CONSULTA') {
+          const r = despues.registros.find((x) => x.id === resultado.registroId);
+          ev.push({ tipo: 'CONSULTA_CONFIRMADA', entidad: 'registro', entidadId: r.id, estadoAnterior: null, estadoNuevo: fotoRegistro(r),
+                    efecto: 'Consulta ' + r.codigo + ' confirmada: total ' + formatoCLP(r.total) + ' (precios congelados); reserva 1 cupo de ' + nombreMes(r.datos.mes) + '.' });
+        } else if (tipo === 'PROPONER_CAMBIO') {
+          const prop = despues.propuestas.find((x) => x.id === resultado.propuestaId);
+          ev.push({ tipo: 'PROPUESTA_CREADA', entidad: 'propuesta', entidadId: prop.id, estadoAnterior: null, estadoNuevo: { estado: 'pendiente' },
+                    efecto: 'Propuesta creada (no cambia nada hasta que se apruebe): ' + prop.vistaPrevia, motivo: prop.motivo });
+        } else if (tipo === 'RECHAZAR_PROPUESTA') {
+          const prop = despues.propuestas.find((x) => x.id === datos.propuestaId);
+          ev.push({ tipo: 'PROPUESTA_RECHAZADA', entidad: 'propuesta', entidadId: prop.id, estadoAnterior: { estado: 'pendiente' }, estadoNuevo: { estado: 'rechazada' },
+                    efecto: 'Propuesta rechazada; no se aplicó: ' + prop.vistaPrevia, motivo: prop.motivoRechazo });
+        } else if (tipo === 'APROBAR_PROPUESTA') {
+          const prop = despues.propuestas.find((x) => x.id === datos.propuestaId);
+          ev.push({ tipo: 'PROPUESTA_APROBADA', entidad: 'propuesta', entidadId: prop.id, estadoAnterior: { estado: 'pendiente' }, estadoNuevo: { estado: 'aprobada' },
+                    efecto: 'Propuesta aprobada: ' + prop.vistaPrevia, motivo: prop.motivo });
+          // Evento del cambio en sí, sobre la entidad afectada
+          const c = prop.cambio;
+          if (prop.entidad === 'registro') {
+            const ra = antes.registros.find((x) => x.id === c.registroId), rd = despues.registros.find((x) => x.id === c.registroId);
+            ev.push({ tipo: c.tipo === 'DAR_DE_BAJA' ? 'CONSULTA_DADA_DE_BAJA' : c.tipo === 'CERRAR_REGISTRO' ? 'CONSULTA_CERRADA' : 'CONSULTA_CORREGIDA',
+                      entidad: 'registro', entidadId: rd.id, estadoAnterior: fotoRegistro(ra), estadoNuevo: fotoRegistro(rd),
+                      efecto: rd.codigo + ': ' + prop.vistaPrevia, motivo: prop.motivo });
+          } else if (prop.entidad === 'cupo') {
+            const ca = antes.cupos.find((x) => x.mes === c.mes), cd = despues.cupos.find((x) => x.mes === c.mes);
+            ev.push({ tipo: 'CAPACIDAD_CAMBIADA', entidad: 'cupo', entidadId: c.mes,
+                      estadoAnterior: ca ? { capacidad: ca.capacidad } : null, estadoNuevo: cd ? { capacidad: cd.capacidad } : null,
+                      efecto: prop.vistaPrevia, motivo: prop.motivo });
+          } else {
+            const idServ = c.servicioId || (c.servicio && c.servicio.id) || (resultado && resultado.servicioId) || null;
+            const sa = idServ ? antes.catalogo.servicios.find((x) => x.id === idServ) : null;
+            const sd = idServ ? despues.catalogo.servicios.find((x) => x.id === idServ) : null;
+            ev.push({ tipo: 'CATALOGO_CAMBIADO', entidad: 'servicio', entidadId: idServ || (sd ? sd.id : null),
+                      estadoAnterior: { versionCatalogo: antes.catalogo.version, servicio: fotoServicio(sa) },
+                      estadoNuevo: { versionCatalogo: despues.catalogo.version, servicio: fotoServicio(sd) },
+                      efecto: prop.vistaPrevia, motivo: prop.motivo });
+          }
+        }
+        return ev;
+      }
+
+      // Punto de entrada único.
+      // comando = { id, tipo, datos, revisionEsperada? }. Si trae revisionEsperada y no coincide con la revisión
+      // general de los datos, se rechaza sin cambios (alguien cambió algo antes).
       function ejecutar(estado, comando, reloj = relojReal) {
         const rechazo = (codigo, mensaje, campos) => ({ ok: false, estado, error: { codigo, mensaje, campos: campos || {} } });
         if (!comando || typeof comando.id !== 'string' || !comando.id || !reglas[comando.tipo]) {
           return rechazo('COMANDO_INVALIDO', 'La acción no es válida.');
         }
         const datos = comando.datos || {};
+        const comandos = estado.comandos || {};
+        const revisionActual = estado.revision || 0;
         // Permisos: los comandos internos exigen una persona con ese permiso
         if (COMANDOS_INTERNOS.includes(comando.tipo)) {
           if (!buscarPersona(datos.actor)) return rechazo('SIN_IDENTIFICAR', 'Esta acción necesita indicar quién la realiza.');
@@ -666,23 +733,43 @@
           }
         }
         const h = huella(comando.tipo, datos);
-        const anterior = estado.comandos[comando.id];
+        const anterior = comandos[comando.id];
         if (anterior) {
-          // Mismo id y mismos datos: un solo efecto, se devuelve el mismo resultado
-          if (anterior.huella === h) return { ok: true, estado, resultado: anterior.resultado, repetido: true };
+          if (anterior.huella === h) {
+            // Mismo id y mismos datos: un solo efecto, se devuelve el mismo resultado
+            if (anterior.estado === 'rechazado') return { ...rechazo(anterior.error.codigo, anterior.error.mensaje), repetido: true };
+            return { ok: true, estado, resultado: anterior.resultado, repetido: true };
+          }
           // Mismo id con otros datos: se rechaza sin escribir nada
           return rechazo('COMANDO_REPETIDO_CON_OTROS_DATOS', 'Esta acción ya se registró con otros datos. No se hizo ningún cambio.');
+        }
+        if (comando.revisionEsperada !== undefined && comando.revisionEsperada !== revisionActual) {
+          return rechazo('REVISION_DESACTUALIZADA', 'Los datos cambiaron desde que abriste esta pantalla (revisión ' + comando.revisionEsperada + ' → ' + revisionActual + '). Revisá el estado actual e intentalo de nuevo.');
         }
         let r;
         try { r = reglas[comando.tipo](estado, datos, reloj); }
         catch (e) { return rechazo('ERROR_INTERNO', 'Algo salió mal y no se hizo ningún cambio.'); }
         if (r.error) return rechazo(r.error.codigo, r.error.mensaje, r.error.campos);
-        // Aceptado: se aplica el estado nuevo y se anota el comando (solo los aceptados se anotan)
-        return {
-          ok: true,
-          estado: { ...r.estado, comandos: { ...estado.comandos, [comando.id]: { huella: h, tipo: comando.tipo, resultado: r.resultado } } },
-          resultado: r.resultado,
+
+        // Aceptado: se anota el comando con su traza completa y, si cambió algo, sus eventos y una revisión nueva
+        const instante = reloj.ahora();
+        const actor = datos.actor || 'publico';
+        const cambio = r.estado !== estado;
+        let eventosNuevos = [];
+        try { eventosNuevos = cambio ? construirEventos(comando.tipo, estado, r.estado, datos, r.resultado) : []; }
+        catch (e) { return rechazo('ERROR_INTERNO', 'Algo salió mal y no se hizo ningún cambio.'); }
+        const revisionNueva = cambio ? revisionActual + 1 : revisionActual;
+        const eventos = [...(estado.eventos || []), ...eventosNuevos.map((e, i) => ({
+          id: 'ev-' + revisionNueva + '-' + (i + 1), comandoId: comando.id, ...e, actor, instante, revision: revisionNueva, motivo: e.motivo || null,
+        }))];
+        const { entidad, entidadId } = entidadDelComando(comando.tipo, datos, r.resultado, estado);
+        const registroComando = {
+          id: comando.id, tipo: comando.tipo, entidad, entidadId, actor, instante,
+          revisionEsperada: comando.revisionEsperada !== undefined ? comando.revisionEsperada : revisionActual,
+          datos, huella: h, estado: 'aplicado', resultado: r.resultado, revisionResultante: revisionNueva,
         };
+        const nuevo = conOcupados({ ...r.estado, revision: revisionNueva, eventos, comandos: { ...comandos, [comando.id]: registroComando } });
+        return { ok: true, estado: nuevo, resultado: r.resultado };
       }
 
       return { ejecutar, huella, siguienteCodigo };
@@ -690,10 +777,50 @@
 
     /* =========================================================
        GUARDADO EN EL NAVEGADOR (localStorage)
-       Todo se guarda bajo una sola clave propia de esta app.
+       Todo se guarda bajo una sola clave propia de esta app, como una
+       INSTANTÁNEA VERSIONADA: { schemaVersion, revision, catalogo, cupos, registros,
+       consulta, propuestas, eventos, comandos, formulario }.
+       Los cupos ocupados NO se guardan: se calculan siempre contando las consultas,
+       así no pueden desincronizarse de sus registros de origen.
        ========================================================= */
     const CLAVE_GUARDADO = 'txerrera-catalogo';
-    const VERSION_DATOS = 2; // versión del formato de lo guardado
+    const SCHEMA_VERSION = 2; // versión del formato de lo guardado
+    const FORMULARIO_VACIO = { nombre: '', rubro: '', mes: '', comentario: '' };
+
+    // Ocupados de un mes = consultas confirmadas o cerradas de ese mes (las bajas liberan el cupo)
+    function ocupadosDelMes(registros, mes) {
+      return registros.filter((r) => r.estado !== 'baja' && r.datos && r.datos.mes === mes).length;
+    }
+    // Estado en memoria con los ocupados ya calculados
+    function conOcupados(estado) {
+      return { ...estado, cupos: estado.cupos.map((c) => ({ mes: c.mes, capacidad: c.capacidad, ocupados: ocupadosDelMes(estado.registros, c.mes) })) };
+    }
+    // Instantánea para guardar o exportar (sin contadores calculados)
+    function instantanea(estado, formulario) {
+      return {
+        schemaVersion: SCHEMA_VERSION,
+        revision: estado.revision || 0,
+        catalogo: estado.catalogo,
+        cupos: estado.cupos.map((c) => ({ mes: c.mes, capacidad: c.capacidad })),
+        registros: estado.registros,
+        consulta: estado.consulta,
+        propuestas: estado.propuestas || [],
+        eventos: estado.eventos || [],
+        comandos: estado.comandos || {},
+        formulario: formulario || FORMULARIO_VACIO,
+      };
+    }
+    // Estado en memoria a partir de una instantánea ya comprobada
+    function desdeInstantanea(d) {
+      return {
+        estado: conOcupados({
+          revision: d.revision || 0, catalogo: d.catalogo, cupos: d.cupos, registros: d.registros,
+          consulta: { preciosVistos: {}, ...d.consulta }, propuestas: d.propuestas || [],
+          eventos: d.eventos || [], comandos: d.comandos || {},
+        }),
+        formulario: { ...FORMULARIO_VACIO, ...(d.formulario || {}) },
+      };
+    }
 
     // El almacén recibe de dónde guardar (el localStorage real o uno de prueba en memoria).
     // Así las pruebas automáticas nunca tocan los datos reales.
@@ -710,7 +837,7 @@
           } catch (e) { return false; }
         },
         // Lee lo guardado TAL CUAL, sin convertir nada.
-        // Devuelve { estado: 'vacio' | 'bloqueado' | 'danado' | 'v1' | 'v2', datos, texto }
+        // Devuelve { estado: 'vacio' | 'bloqueado' | 'danado' | 'v1' | 'v2' | 'desarrollo', datos, texto }
         leer() {
           let texto;
           try { texto = obtenerStorage().getItem(CLAVE_GUARDADO); }
@@ -718,22 +845,24 @@
           if (texto === null) return { estado: 'vacio' };
           let datos;
           try { datos = JSON.parse(texto); } catch (e) { return { estado: 'danado', texto }; }
-          if (datos && datos.version === 1) return { estado: 'v1', datos, texto };
-          if (datos && datos.version === 2) return { estado: 'v2', datos, texto };
+          if (datos && datos.schemaVersion === 1) return { estado: 'v1', datos, texto };
+          if (datos && datos.schemaVersion === 2) return { estado: 'v2', datos, texto };
+          // Formato intermedio usado durante el desarrollo (antes de schemaVersion)
+          if (datos && datos.version === 2 && datos.schemaVersion === undefined) return { estado: 'desarrollo', datos, texto };
           return { estado: 'danado', texto };
         },
         // Guarda una copia de seguridad del texto original (clave aparte, propia de la app)
-        guardarCopia(texto, version) {
-          try { obtenerStorage().setItem(CLAVE_GUARDADO + ':copia-v' + version, texto); return true; }
+        guardarCopia(texto, nombre) {
+          try { obtenerStorage().setItem(CLAVE_GUARDADO + ':copia-' + nombre, texto); return true; }
           catch (e) { return false; }
         },
         // SOLO PARA LA DEMO: si es true, el próximo guardado de una acción falla a propósito (una vez)
         simularFallo: false,
-        // Guarda todo. Devuelve true si salió bien.
+        // Guarda todo (estado + formulario) como instantánea. Devuelve true si salió bien.
         guardar(datos, { esAccion = false } = {}) {
           if (esAccion && this.simularFallo) { this.simularFallo = false; return false; }
           try {
-            obtenerStorage().setItem(CLAVE_GUARDADO, JSON.stringify({ ...datos, version: VERSION_DATOS }));
+            obtenerStorage().setItem(CLAVE_GUARDADO, JSON.stringify(instantanea(datos, datos.formulario)));
             return true;
           } catch (e) { return false; }
         },
@@ -762,56 +891,48 @@
     }
 
     /* ---------------------------------------------------------
-       COMPROBACIÓN DE DATOS GUARDADOS (formato versión 2)
+       COMPROBACIÓN DE UNA INSTANTÁNEA (formato versión 2)
        Devuelve la lista de problemas encontrados (vacía = todo bien).
-       La usan la carga, la migración y (más adelante) la restauración de copias.
+       La usan la carga, la migración y la restauración de copias.
        --------------------------------------------------------- */
     function validarDatosGuardados(d) {
       const p = [];
       const esEntero = (n, min = 0) => Number.isInteger(n) && n >= min;
       const esTexto = (t) => typeof t === 'string' && t.length > 0;
-      if (!d || typeof d !== 'object') return ['No es un conjunto de datos válido.'];
-      if (d.version !== 2) p.push('Versión de datos no reconocida.');
+      if (!d || typeof d !== 'object' || Array.isArray(d)) return ['No es un conjunto de datos válido.'];
+      if (d.schemaVersion !== 2) p.push('Versión de datos no reconocida.');
+      if (!esEntero(d.revision)) p.push('Falta la revisión general de los datos.');
 
       // Catálogo
       const c = d.catalogo;
+      const idsServicios = new Set();
       if (!c || !esEntero(c.version, 1) || !Array.isArray(c.servicios)) p.push('El catálogo no tiene el formato correcto.');
       else {
-        const ids = new Set();
         c.servicios.forEach((s, i) => {
           if (!s || !esTexto(s.id)) p.push('Servicio ' + (i + 1) + ': falta el id.');
-          else if (ids.has(s.id)) p.push('Servicio repetido: ' + s.id + '.'); else ids.add(s.id);
+          else if (idsServicios.has(s.id)) p.push('Servicio repetido: ' + s.id + '.'); else idsServicios.add(s.id);
           if (s && !esTexto(s.nombre)) p.push('Servicio ' + (i + 1) + ': falta el nombre.');
           if (s && !esEntero(s.precioDesde)) p.push('Servicio ' + (i + 1) + ': precio no válido.');
           if (s && !esEntero(s.plazoDias, 1)) p.push('Servicio ' + (i + 1) + ': plazo no válido.');
         });
       }
 
-      // Cupos
-      if (!Array.isArray(d.cupos)) p.push('Los cupos no tienen el formato correcto.');
-      else {
-        const meses = new Set();
-        d.cupos.forEach((m, i) => {
-          if (!m || !/^\d{4}-\d{2}$/.test(m.mes)) p.push('Cupo ' + (i + 1) + ': mes no válido.');
-          else if (meses.has(m.mes)) p.push('Mes repetido en los cupos: ' + m.mes + '.'); else meses.add(m.mes);
-          if (m && (!esEntero(m.capacidad) || !esEntero(m.ocupados) || m.ocupados > m.capacidad)) p.push('Cupo ' + (i + 1) + ': capacidad u ocupados no válidos.');
-        });
-      }
-
       // Registros (consultas confirmadas)
+      const idsRegistros = new Set();
       if (!Array.isArray(d.registros)) p.push('Las consultas confirmadas no tienen el formato correcto.');
       else {
-        const ids = new Set(); const codigos = new Set();
+        const codigos = new Set();
         d.registros.forEach((r, i) => {
           const n = 'Consulta ' + (i + 1);
           if (!r || !esTexto(r.id)) { p.push(n + ': falta el id.'); return; }
-          if (ids.has(r.id)) p.push('Id de consulta repetido: ' + r.id + '.'); else ids.add(r.id);
+          if (idsRegistros.has(r.id)) p.push('Id de consulta repetido: ' + r.id + '.'); else idsRegistros.add(r.id);
           if (!/^TXE-\d{3,}$/.test(r.codigo || '')) p.push(n + ': código no válido.');
           else if (codigos.has(r.codigo)) p.push('Código repetido: ' + r.codigo + '.'); else codigos.add(r.codigo);
           if (!Array.isArray(r.lineas) || r.lineas.length === 0) p.push(n + ': no tiene servicios.');
           else {
             if (r.lineas.some((l) => !l || !esTexto(l.servicioId) || !esEntero(l.precioAplicado) || !esEntero(l.cantidad, 1))) p.push(n + ': algún servicio no es válido.');
             else if (r.total !== r.lineas.reduce((t, l) => t + l.precioAplicado * l.cantidad, 0)) p.push(n + ': el total no coincide con la suma de sus servicios.');
+            r.lineas.forEach((l) => { if (l && esTexto(l.servicioId) && idsServicios.size && !idsServicios.has(l.servicioId)) p.push(n + ': referencia a un servicio inexistente (' + l.servicioId + ').'); });
           }
           if (!r.datos || !esTexto(r.datos.nombre) || !/^\d{4}-\d{2}$/.test(r.datos.mes || '')) p.push(n + ': faltan datos del emprendimiento o del mes.');
           if (!esEntero(r.versionCatalogo, 1)) p.push(n + ': falta la versión del catálogo.');
@@ -820,138 +941,194 @@
         });
       }
 
-      // Consulta en curso, comandos y formulario
-      if (!d.consulta || !Array.isArray(d.consulta.ids) || d.consulta.ids.some((id) => !esTexto(id))) p.push('La consulta en curso no tiene el formato correcto.');
-      if (!d.comandos || typeof d.comandos !== 'object' || Array.isArray(d.comandos)) p.push('El registro de acciones no tiene el formato correcto.');
-      if (!d.formulario || typeof d.formulario !== 'object') p.push('El formulario guardado no tiene el formato correcto.');
-      if (d.propuestas !== undefined) {
-        if (!Array.isArray(d.propuestas)) p.push('Las propuestas no tienen el formato correcto.');
-        else d.propuestas.forEach((x, i) => {
-          if (!x || !esTexto(x.id) || !['pendiente', 'aprobada', 'rechazada'].includes(x.estado) || !x.cambio) p.push('Propuesta ' + (i + 1) + ': no es válida.');
+      // Cupos (sin contadores: se comprueba que la capacidad alcance para las consultas de cada mes)
+      if (!Array.isArray(d.cupos)) p.push('Los cupos no tienen el formato correcto.');
+      else {
+        const meses = new Set();
+        d.cupos.forEach((m, i) => {
+          if (!m || !/^\d{4}-\d{2}$/.test(m.mes)) { p.push('Cupo ' + (i + 1) + ': mes no válido.'); return; }
+          if (meses.has(m.mes)) p.push('Mes repetido en los cupos: ' + m.mes + '.'); else meses.add(m.mes);
+          if (!esEntero(m.capacidad)) p.push('Cupo ' + (i + 1) + ': capacidad no válida.');
+          else if (Array.isArray(d.registros) && ocupadosDelMes(d.registros, m.mes) > m.capacidad) p.push(nombreMes(m.mes) + ' tiene más consultas confirmadas que capacidad.');
         });
       }
+
+      // Consulta en curso
+      if (!d.consulta || !Array.isArray(d.consulta.ids) || d.consulta.ids.some((id) => !esTexto(id))) p.push('La consulta en curso no tiene el formato correcto.');
+      else d.consulta.ids.forEach((id) => { if (idsServicios.size && !idsServicios.has(id)) p.push('La consulta en curso hace referencia a un servicio inexistente (' + id + ').'); });
+
+      // Propuestas
+      if (!Array.isArray(d.propuestas)) p.push('Las propuestas no tienen el formato correcto.');
+      else d.propuestas.forEach((x, i) => {
+        if (!x || !esTexto(x.id) || !['pendiente', 'aprobada', 'rechazada'].includes(x.estado) || !x.cambio) { p.push('Propuesta ' + (i + 1) + ': no es válida.'); return; }
+        if (x.registroId && !idsRegistros.has(x.registroId)) p.push('Propuesta ' + (i + 1) + ': hace referencia a una consulta inexistente (' + x.registroId + ').');
+      });
+
+      // Comandos y eventos
+      if (!d.comandos || typeof d.comandos !== 'object' || Array.isArray(d.comandos)) p.push('El registro de comandos no tiene el formato correcto.');
+      if (!Array.isArray(d.eventos)) p.push('El registro de eventos no tiene el formato correcto.');
+      else if (d.comandos && typeof d.comandos === 'object') {
+        d.eventos.forEach((e, i) => {
+          if (!e || !esTexto(e.id) || !esTexto(e.tipo)) p.push('Evento ' + (i + 1) + ': no es válido.');
+          else if (e.comandoId && !d.comandos[e.comandoId]) p.push('Evento ' + (i + 1) + ': hace referencia a un comando inexistente (' + e.comandoId + ').');
+        });
+      }
+      if (!d.formulario || typeof d.formulario !== 'object') p.push('El formulario guardado no tiene el formato correcto.');
       return p;
     }
 
     /* ---------------------------------------------------------
-       MIGRACIÓN: formato versión 1 -> versión 2
-       Versión 1 (puntos 1 a 9): cupos, registros, idsEnConsulta, formulario.
-       Versión 2 añade: catálogo con versión, consulta con versión y precios vistos, comandos.
-       No modifica el original: devuelve datos nuevos.
+       MIGRACIÓN: formato versión 1 -> versión 2 (según el briefing)
+       v1: schemaVersion 1 y las mismas entidades de la semilla, sin eventos ni comandos.
+       v2: incorpora revision 1, eventos vacíos y comandos aplicados vacíos.
+       Conserva ids y cantidades. No modifica el original: devuelve datos nuevos.
        --------------------------------------------------------- */
     function migrarV1aV2(v1) {
-      if (!v1 || v1.version !== 1 || !Array.isArray(v1.idsEnConsulta)) throw new Error('No son datos de la versión 1.');
-      const catalogo = crearCatalogoDeEjemplo();
-      const ids = v1.idsEnConsulta;
+      if (!v1 || v1.schemaVersion !== 1) throw new Error('No son datos de la versión 1.');
+      if (!v1.catalogo || !Array.isArray(v1.cupos) || !Array.isArray(v1.registros)) throw new Error('Formato de la versión 1 incompleto.');
       return {
-        version: 2,
-        catalogo,
-        cupos: v1.cupos,
-        registros: v1.registros,               // se conservan tal cual: mismos ids y códigos
-        consulta: {
-          ids,
-          versionCatalogo: ids.length ? catalogo.version : null,
-          preciosVistos: Object.fromEntries(ids.map((id) => {
-            const s = catalogo.servicios.find((x) => x.id === id); return [id, s ? s.precioDesde : 0];
-          })),
-        },
+        schemaVersion: 2,
+        revision: 1,
+        catalogo: v1.catalogo,
+        cupos: v1.cupos.map((c) => ({ mes: c.mes, capacidad: c.capacidad })),
+        registros: v1.registros,
+        consulta: v1.consulta || { ids: [], versionCatalogo: null, preciosVistos: {} },
+        propuestas: v1.propuestas || [],
+        eventos: [],
         comandos: {},
-        propuestas: [],
-        formulario: v1.formulario,
+        formulario: v1.formulario || FORMULARIO_VACIO,
+      };
+    }
+    // Formato intermedio del desarrollo -> v2 (conserva todo y añade lo que falta)
+    function desarrolloAV2(d) {
+      const comandos = {};
+      Object.entries(d.comandos || {}).forEach(([id, c]) => { comandos[id] = { id, estado: 'aplicado', ...c }; });
+      return {
+        schemaVersion: 2, revision: Object.keys(comandos).length,
+        catalogo: d.catalogo, cupos: (d.cupos || []).map((c) => ({ mes: c.mes, capacidad: c.capacidad })),
+        registros: d.registros || [], consulta: d.consulta || { ids: [], versionCatalogo: null, preciosVistos: {} },
+        propuestas: d.propuestas || [], eventos: [], comandos, formulario: d.formulario || FORMULARIO_VACIO,
       };
     }
 
     /* ---------------------------------------------------------
        COPIA JSON: comprobar un archivo antes de restaurarlo
-       Devuelve { ok: true, datos, resumen } o { ok: false, problemas: [...] }.
-       No toca nada: solo lee y comprueba.
+       Devuelve { ok: true, estado, formulario, resumen } o { ok: false, problemas: [...] }.
+       No toca nada: solo lee y comprueba. Rechaza copias desconocidas, truncadas,
+       con ids duplicados o referencias inexistentes, sin restaurar nada a medias.
        --------------------------------------------------------- */
     function comprobarCopia(texto) {
       let d;
-      try { d = JSON.parse(texto); } catch (e) { return { ok: false, problemas: ['El archivo no es un JSON válido.'] }; }
+      try { d = JSON.parse(texto); } catch (e) { return { ok: false, problemas: ['El archivo no es un JSON válido (¿está incompleto o truncado?).'] }; }
       if (!d || typeof d !== 'object' || Array.isArray(d)) return { ok: false, problemas: ['El archivo no contiene datos de esta aplicación.'] };
       let migrado = false;
-      if (d.version === 1) {
+      if (d.schemaVersion === 1) {
         try { d = migrarV1aV2(d); migrado = true; }
         catch (e) { return { ok: false, problemas: ['El archivo dice ser de la versión 1, pero no tiene su estructura.'] }; }
-      } else if (d.version !== 2) {
-        return { ok: false, problemas: ['Versión no reconocida (' + (d.version === undefined ? 'sin versión' : d.version) + '). Se aceptan copias de la versión 1 y 2.'] };
+      } else if (d.schemaVersion !== 2) {
+        return { ok: false, problemas: ['Versión no reconocida (' + (d.schemaVersion === undefined ? 'sin versión' : d.schemaVersion) + '). Se aceptan copias de la versión 1 y 2.'] };
       }
       const problemas = validarDatosGuardados(d);
       if (problemas.length > 0) return { ok: false, problemas };
-      const datos = {
-        version: 2, catalogo: d.catalogo, cupos: d.cupos, registros: d.registros,
-        consulta: { preciosVistos: {}, ...d.consulta }, comandos: d.comandos, propuestas: d.propuestas || [],
-        formulario: { ...FORMULARIO_VACIO, ...d.formulario },
-      };
-      const codigos = datos.registros.map((r) => r.codigo);
+      const { estado, formulario } = desdeInstantanea(d);
+      const codigos = estado.registros.map((r) => r.codigo);
       return {
-        ok: true, datos,
+        ok: true, datos: { estado, formulario },
         resumen: {
           migrado,
-          servicios: datos.catalogo.servicios.length,
-          versionCatalogo: datos.catalogo.version,
-          consultas: datos.registros.length,
+          servicios: estado.catalogo.servicios.length,
+          versionCatalogo: estado.catalogo.version,
+          consultas: estado.registros.length,
           codigos: codigos.length ? codigos[0] + (codigos.length > 1 ? ' a ' + codigos[codigos.length - 1] : '') : null,
-          enCurso: datos.consulta.ids.length,
-          meses: datos.cupos.map((c) => nombreMes(c.mes) + ': ' + estadoCupo(c).toLowerCase()),
+          enCurso: estado.consulta.ids.length,
+          meses: estado.cupos.map((c) => nombreMes(c.mes) + ': ' + estadoCupo(c).toLowerCase()),
           exportadoEn: d.exportadoEn || null,
         },
       };
     }
 
-    // Estado inicial: lo guardado o, si no hay nada, los datos de ejemplo
-    const FORMULARIO_VACIO = { nombre: '', rubro: '', mes: '', comentario: '' };
-    // Estado de ejemplo: lo que maneja el motor
-    function estadoDeEjemplo() {
-      return {
-        catalogo: crearCatalogoDeEjemplo(),
-        cupos: crearCuposDeEjemplo(),
-        registros: [],
+    /* ---------------------------------------------------------
+       SEMILLA (datos de ejemplo de la primera visita)
+       --------------------------------------------------------- */
+    function crearSemilla(hoy = new Date()) {
+      const catalogo = crearCatalogoDeEjemplo();
+      const serv = (id) => catalogo.servicios.find((s) => s.id === id);
+      const antes = (dias) => new Date(hoy.getTime() - dias * 86400000).toISOString();
+      const mesActual = claveMes(hoy, 0), mesSiguiente = claveMes(hoy, 1);
+      // Consultas ya confirmadas que explican los cupos iniciales (actual: 3 de 4; siguiente: 1 de 4)
+      const casos = [
+        { n: 1, dias: 12, nombre: 'Cafetería Puerto Sur', rubro: 'Gastronomía', mes: mesActual, ids: ['srv-logotipo-paleta', 'srv-carta-menu'], comentario: 'Abrimos en marzo y necesitamos logo y carta.' },
+        { n: 2, dias: 9, nombre: 'Almacén Doña Rosa', rubro: 'Comercio', mes: mesActual, ids: ['srv-landing'], comentario: '' },
+        { n: 3, dias: 6, nombre: 'Hostal Valle Claro', rubro: 'Turismo', mes: mesActual, ids: ['srv-identidad-visual'], comentario: 'Queremos renovar toda la imagen.' },
+        { n: 4, dias: 3, nombre: 'Pilates Norte', rubro: 'Salud y bienestar', mes: mesSiguiente, ids: ['srv-pack-redes', 'srv-gestion-redes'], comentario: '' },
+      ];
+      const registros = []; const comandos = {}; const eventos = [];
+      casos.forEach((c) => {
+        const instante = antes(c.dias);
+        const lineas = c.ids.map((id) => { const s = serv(id); return {
+          servicioId: s.id, nombre: s.nombre, area: s.area, precioAplicado: s.precioDesde, plazoDias: s.plazoDias,
+          ...(s.unidad ? { unidad: s.unidad } : {}), ...(s.tipoPlazo ? { tipoPlazo: s.tipoPlazo } : {}), cantidad: 1, cantidadMaxima: 1 }; });
+        const total = lineas.reduce((t, l) => t + l.precioAplicado, 0);
+        const registro = {
+          id: 'reg-semilla-' + c.n, codigo: 'TXE-' + String(c.n).padStart(3, '0'), estado: 'confirmada', fecha: instante, versionCatalogo: 1,
+          lineas, total, datos: { nombre: c.nombre, rubro: c.rubro, mes: c.mes, comentario: c.comentario },
+          historial: [{ fecha: instante, accion: 'Consulta confirmada' }], revision: 1, ajustes: [],
+        };
+        registros.push(registro);
+        const datosCmd = { formulario: { ...registro.datos }, versionCatalogoRevisada: 1 };
+        const cmdId = 'cmd-semilla-' + c.n;
+        comandos[cmdId] = { id: cmdId, tipo: 'CONFIRMAR_CONSULTA', entidad: 'registro', entidadId: registro.id, actor: 'publico', instante,
+                            revisionEsperada: c.n - 1, datos: datosCmd, huella: Motor.huella('CONFIRMAR_CONSULTA', datosCmd), estado: 'aplicado',
+                            resultado: { registroId: registro.id, codigo: registro.codigo }, revisionResultante: c.n };
+        eventos.push({ id: 'ev-semilla-' + c.n, comandoId: cmdId, tipo: 'CONSULTA_CONFIRMADA', entidad: 'registro', entidadId: registro.id,
+                       actor: 'publico', instante, revision: c.n, estadoAnterior: null, estadoNuevo: 'confirmada',
+                       efecto: 'Consulta ' + registro.codigo + ' confirmada: total ' + formatoCLP(total) + '; reserva 1 cupo de ' + nombreMes(c.mes) + '.',
+                       datos: { codigo: registro.codigo, total, mes: c.mes } });
+      });
+      const cupos = [0, 1, 2].map((i) => ({ mes: claveMes(hoy, i), capacidad: CAPACIDAD_MES_NUEVO }));
+      return conOcupados({
+        revision: casos.length, catalogo, cupos, registros,
         consulta: { ids: [], versionCatalogo: null, preciosVistos: {} },
-        comandos: {},
-        propuestas: [],
-      };
+        propuestas: [], eventos, comandos,
+      });
     }
+    // Compatibilidad con el nombre anterior
+    function estadoDeEjemplo(hoy = new Date()) { return crearSemilla(hoy); }
+
+    // Estado inicial: lo guardado o, si no existe la clave propia, la semilla
     function cargarInicio(alm = almacen, hoy = new Date()) {
-      const ejemplo = { estado: { ...estadoDeEjemplo(), cupos: crearCuposDeEjemplo(hoy) }, formulario: { ...FORMULARIO_VACIO } };
+      const ejemplo = { estado: crearSemilla(hoy), formulario: { ...FORMULARIO_VACIO } };
       if (!alm.disponible()) return { ...ejemplo, aviso: 'bloqueado', puedeGuardar: false };
       const leido = alm.leer();
-      const desde = (d, aviso, puedeGuardar) => ({
-        estado: { catalogo: d.catalogo, cupos: d.cupos, registros: d.registros,
-                  consulta: { preciosVistos: {}, ...d.consulta }, comandos: d.comandos, propuestas: d.propuestas || [] },
-        formulario: { ...FORMULARIO_VACIO, ...d.formulario },
-        aviso, puedeGuardar,
-      });
+      const conAviso = (d, aviso, puedeGuardar) => ({ ...desdeInstantanea(d), aviso, puedeGuardar });
+      // Renovación de meses al abrir (cuando pasa un mes)
+      const renovar = (d) => { const cupos = renovarMeses(d.cupos, hoy); return cupos === d.cupos ? d : { ...d, cupos: cupos.map((c) => ({ mes: c.mes, capacidad: c.capacidad })) }; };
 
-      // Formato actual: se comprueba antes de usarlo y se renuevan los meses si cambió el mes
       if (leido.estado === 'v2') {
         if (validarDatosGuardados(leido.datos).length > 0) return { ...ejemplo, aviso: 'danado', puedeGuardar: false };
-        const cupos = renovarMeses(leido.datos.cupos, hoy);
-        if (cupos === leido.datos.cupos) return desde(leido.datos, null, true);
-        const renovados = { ...leido.datos, cupos };
-        return desde(renovados, alm.guardar(renovados) ? null : 'fallo', true);
+        const d = renovar(leido.datos);
+        if (d === leido.datos) return conAviso(d, null, true);
+        const { estado, formulario } = desdeInstantanea(d);
+        return conAviso(d, alm.guardar({ ...estado, formulario }) ? null : 'fallo', true);
       }
 
-      // Formato antiguo: convertir, comprobar, copia de seguridad y solo entonces guardar
-      if (leido.estado === 'v1') {
+      // Formato anterior: convertir, comprobar TODO, copia de seguridad y solo entonces reemplazar
+      if (leido.estado === 'v1' || leido.estado === 'desarrollo') {
         let nuevos;
-        try { nuevos = migrarV1aV2(leido.datos); } catch (e) { nuevos = null; }
+        try { nuevos = leido.estado === 'v1' ? migrarV1aV2(leido.datos) : desarrolloAV2(leido.datos); } catch (e) { nuevos = null; }
         if (!nuevos || validarDatosGuardados(nuevos).length > 0) {
-          // No se toca lo original
-          return { ...ejemplo, aviso: 'migracionFallida', puedeGuardar: false };
+          return { ...ejemplo, aviso: 'migracionFallida', puedeGuardar: false }; // no se toca lo original ni se carga la semilla encima
         }
-        if (!alm.guardarCopia(leido.texto, 1)) {
-          // Sin copia no se sobrescribe: se usan los datos convertidos solo en pantalla
-          return desde(nuevos, 'migracionSinCopia', false);
-        }
-        if (!alm.guardar(nuevos)) return desde(nuevos, 'migracionSinCopia', false);
-        return desde(nuevos, 'migrado', true);
+        nuevos = renovar(nuevos);
+        if (!alm.guardarCopia(leido.texto, leido.estado === 'v1' ? 'v1' : 'desarrollo')) return conAviso(nuevos, 'migracionSinCopia', false);
+        const { estado, formulario } = desdeInstantanea(nuevos);
+        if (!alm.guardar({ ...estado, formulario })) return conAviso(nuevos, 'migracionSinCopia', false);
+        return conAviso(nuevos, 'migrado', true);
       }
 
       if (leido.estado === 'danado') return { ...ejemplo, aviso: 'danado', puedeGuardar: false };
       if (leido.estado === 'bloqueado') return { ...ejemplo, aviso: 'bloqueado', puedeGuardar: false };
-      // Primera vez: se guardan ya los datos de ejemplo, para que se vean desde el primer momento
+      // Primera vez (no existe la clave propia): se carga y se guarda la semilla
       const guardado = alm.guardar({ ...ejemplo.estado, formulario: ejemplo.formulario });
       return { ...ejemplo, aviso: guardado ? null : 'fallo', puedeGuardar: true };
     }
@@ -2135,8 +2312,10 @@
             { id: 'srv-a', area: 'branding', nombre: 'Servicio A', icono: 'estrella', incluye: ['Uno'], plazoDias: 5, precioDesde: 100, activo: true },
             { id: 'srv-b', area: 'web', nombre: 'Servicio B', icono: 'pagina', incluye: ['Dos'], plazoDias: 7, precioDesde: 200, activo: true },
           ] },
-          cupos: [{ mes: '2027-02', capacidad: 2, ocupados: 1 }, { mes: '2027-03', capacidad: 3, ocupados: 0 }],
+          // Febrero con capacidad 1 y ninguna consulta: queda 1 libre («Último cupo»). Los ocupados se calculan.
+          cupos: [{ mes: '2027-02', capacidad: 1, ocupados: 0 }, { mes: '2027-03', capacidad: 3, ocupados: 0 }],
           registros: [], consulta: { ids: [], versionCatalogo: null, preciosVistos: {} }, comandos: {}, propuestas: [],
+          revision: 0, eventos: [],
         };
       }
       const FORM = { nombre: 'Estudio Prueba', rubro: 'Comercio', mes: '2027-03', comentario: '' };
@@ -2256,7 +2435,7 @@
           const feb = () => s.estado.cupos.find((c) => c.mes === '2027-02');
           ok(estadoCupo(feb()) === 'Último cupo', 'Febrero empieza en «Último cupo»');
           confirmar(s, ['srv-a'], { ...FORM, mes: '2027-02' });
-          ok(feb().ocupados === 2 && estadoCupo(feb()) === 'Completo', 'Tras confirmar: ocupados 2 de 2, «Completo»');
+          ok(feb().ocupados === 1 && estadoCupo(feb()) === 'Completo', 'Tras confirmar: ocupados 1 de 1, «Completo»');
           ok(s.estado.consulta.ids.length === 0, 'La consulta se vacía al confirmar');
           s.run('SUMAR_SERVICIO', { servicioId: 'srv-b' });
           const r = s.probar('CONFIRMAR_CONSULTA', { formulario: { ...FORM, mes: '2027-02' }, versionCatalogoRevisada: 1 });
@@ -2286,44 +2465,55 @@
             alm, puedeGuardar: false, reloj: crearReloj() });
           ok(!r.ok && r.error.codigo === 'SIN_GUARDADO', 'Confirmar se rechaza con SIN_GUARDADO');
         }],
-        ['P11', 'Migración v1 a v2 válida: conserva ids y códigos, guarda copia y no toca otras claves', (ok) => {
-          const v1 = { version: 1,
-            cupos: [{ mes: '2027-02', capacidad: 4, ocupados: 1 }],
+        ['P11', 'Migración v1 a v2 válida: conserva ids y cantidades, añade revision 1 y listas vacías, guarda copia y no toca otras claves', (ok) => {
+          const catalogo = crearCatalogoDeEjemplo();
+          const v1 = { schemaVersion: 1, catalogo,
+            cupos: [{ mes: '2027-02', capacidad: 4 }],
             registros: [{ id: 'reg-antiguo-1', codigo: 'TXE-007', estado: 'confirmada', fecha: FECHA_FIJA, versionCatalogo: 1,
-              lineas: [{ servicioId: 'srv-landing', nombre: 'Landing page', precioAplicado: 600000, cantidad: 1 }], total: 600000,
+              lineas: [{ servicioId: 'srv-landing', nombre: 'Landing de una página', precioAplicado: 350000, cantidad: 1 }], total: 350000,
               datos: { nombre: 'Cliente antiguo', rubro: 'Turismo', mes: '2027-02', comentario: '' }, historial: [] }],
-            idsEnConsulta: ['srv-papeleria'], formulario: { nombre: 'A medias', rubro: '', mes: '', comentario: '' } };
+            consulta: { ids: ['srv-tarjetas-papeleria'], versionCatalogo: null, preciosVistos: {} }, propuestas: [],
+            formulario: { nombre: 'A medias', rubro: '', mes: '', comentario: '' } };
           const texto = JSON.stringify(v1);
           const st = crearStorageMemoria({ [CLAVE_GUARDADO]: texto, 'otra-app': 'no tocar' });
           const inicio = cargarInicio(crearAlmacen(() => st));
           const guardado = JSON.parse(st.getItem(CLAVE_GUARDADO));
-          ok(inicio.aviso === 'migrado' && guardado.version === 2, 'Queda guardado en versión 2');
-          ok(guardado.registros[0].id === 'reg-antiguo-1' && guardado.registros[0].codigo === 'TXE-007', 'Conserva id y código (reg-antiguo-1, TXE-007)');
-          ok(igual(guardado.consulta.ids, ['srv-papeleria']) && guardado.formulario.nombre === 'A medias', 'Conserva la consulta en curso y el borrador');
+          ok(inicio.aviso === 'migrado' && guardado.schemaVersion === 2, 'Queda guardado con schemaVersion 2');
+          ok(guardado.revision === 1 && igual(guardado.eventos, []) && igual(guardado.comandos, {}), 'Añade revision 1, eventos vacíos y comandos vacíos');
+          ok(guardado.registros[0].id === 'reg-antiguo-1' && guardado.registros[0].codigo === 'TXE-007' && guardado.registros[0].lineas[0].cantidad === 1, 'Conserva id, código y cantidad (reg-antiguo-1, TXE-007, 1)');
+          ok(igual(guardado.catalogo.servicios.map((x) => x.id), catalogo.servicios.map((x) => x.id)), 'Conserva los ids del catálogo');
+          ok(guardado.cupos.every((c) => c.ocupados === undefined) && inicio.estado.cupos.find((c) => c.mes === '2027-02').ocupados === 1, 'Ocupados no se guardan: se calculan (febrero 1)');
+          ok(igual(guardado.consulta.ids, ['srv-tarjetas-papeleria']) && guardado.formulario.nombre === 'A medias', 'Conserva la consulta en curso y el borrador');
           ok(st.getItem(CLAVE_GUARDADO + ':copia-v1') === texto, 'Copia de seguridad idéntica al original');
           ok(st.getItem('otra-app') === 'no tocar', 'Otras claves intactas');
         }],
-        ['P12', 'Migración v1 inválida: no se toca el original ni se restaura nada a medias', (ok) => {
-          const v1 = { version: 1, cupos: [], idsEnConsulta: [], formulario: {},
+        ['P12', 'Migración v1 inválida (código duplicado y servicio inexistente): no se toca el original ni se resiembra', (ok) => {
+          const v1 = { schemaVersion: 1, catalogo: crearCatalogoDeEjemplo(), cupos: [{ mes: '2027-02', capacidad: 4 }], formulario: {},
+            consulta: { ids: [], versionCatalogo: null, preciosVistos: {} },
             registros: [
-              { id: 'r1', codigo: 'TXE-001', estado: 'confirmada', fecha: FECHA_FIJA, versionCatalogo: 1, lineas: [{ servicioId: 's', precioAplicado: 1, cantidad: 1 }], total: 1, datos: { nombre: 'Uno', mes: '2027-02' } },
-              { id: 'r2', codigo: 'TXE-001', estado: 'confirmada', fecha: FECHA_FIJA, versionCatalogo: 1, lineas: [{ servicioId: 's', precioAplicado: 1, cantidad: 1 }], total: 1, datos: { nombre: 'Dos', mes: '2027-02' } }] };
+              { id: 'r1', codigo: 'TXE-001', estado: 'confirmada', fecha: FECHA_FIJA, versionCatalogo: 1, lineas: [{ servicioId: 'srv-no-existe', precioAplicado: 1, cantidad: 1 }], total: 1, datos: { nombre: 'Uno', mes: '2027-02' } },
+              { id: 'r2', codigo: 'TXE-001', estado: 'confirmada', fecha: FECHA_FIJA, versionCatalogo: 1, lineas: [{ servicioId: 'srv-landing', precioAplicado: 1, cantidad: 1 }], total: 1, datos: { nombre: 'Dos', mes: '2027-02' } }] };
           const texto = JSON.stringify(v1);
           const st = crearStorageMemoria({ [CLAVE_GUARDADO]: texto });
           const inicio = cargarInicio(crearAlmacen(() => st));
           ok(inicio.aviso === 'migracionFallida' && inicio.puedeGuardar === false, 'Aviso «migracionFallida» y sin guardar');
-          ok(st.getItem(CLAVE_GUARDADO) === texto, 'El original queda intacto');
+          ok(st.getItem(CLAVE_GUARDADO) === texto, 'El original queda intacto (sin resiembra)');
           ok(st.getItem(CLAVE_GUARDADO + ':copia-v1') === null, 'No se crea copia de una migración inválida');
         }],
         ['P13', 'Restauración de copia: los archivos inválidos se rechazan completos; uno válido muestra resumen', (ok) => {
           const s = sesion(); confirmar(s, ['srv-a', 'srv-b']);
-          const valida = { ...s.estado, version: 2, formulario: FORM };
+          const valida = instantanea(s.estado, FORM);
+          const textoValido = JSON.stringify(valida);
           const malas = [
             ['no es JSON', '{roto'],
-            ['versión desconocida', JSON.stringify({ ...valida, version: 9 })],
+            ['truncada', textoValido.slice(0, Math.floor(textoValido.length / 2))],
+            ['versión desconocida', JSON.stringify({ ...valida, schemaVersion: 9 })],
+            ['servicio inexistente', JSON.stringify({ ...valida, registros: [{ ...valida.registros[0], lineas: valida.registros[0].lineas.map((l) => ({ ...l, servicioId: 'srv-zz' })) }] })],
+            ['evento con comando inexistente', JSON.stringify({ ...valida, eventos: [{ ...valida.eventos[0], comandoId: 'no-existe' }] })],
+            ['id de servicio duplicado', JSON.stringify({ ...valida, catalogo: { ...valida.catalogo, servicios: [...valida.catalogo.servicios, valida.catalogo.servicios[0]] } })],
             ['código repetido', JSON.stringify({ ...valida, registros: [valida.registros[0], { ...valida.registros[0], id: 'otro' }] })],
             ['total incorrecto', JSON.stringify({ ...valida, registros: [{ ...valida.registros[0], total: 5 }] })],
-            ['cupo con más ocupados que capacidad', JSON.stringify({ ...valida, cupos: [{ mes: '2027-02', capacidad: 1, ocupados: 3 }] })],
+            ['más consultas que capacidad', JSON.stringify({ ...valida, cupos: [{ mes: '2027-03', capacidad: 0 }] })],
           ];
           malas.forEach(([nombre, texto]) => { const r = comprobarCopia(texto); ok(!r.ok && r.problemas.length > 0 && !r.datos, 'Rechaza «' + nombre + '»: ' + (r.problemas ? r.problemas[0] : '')); });
           const buena = comprobarCopia(JSON.stringify(valida));
@@ -2381,7 +2571,7 @@
           const aj = reg.ajustes[0];
           ok(reg.ajustes.length === 1 && aj.cambios.mes.antes === '2027-03' && aj.propuestoPor === 'ana' && aj.aprobadoPor === 'bruno' && aj.propuestaId === s.estado.propuestas[0].id, 'Ajuste vinculado a la propuesta, con antes/después, creador y decisor');
           ok(reg.revision === 2 && reg.total === 100 && reg.lineas[0].precioAplicado === 100, 'Revisión 2; total y precio aplicado sin cambios');
-          ok(s.estado.cupos.find((c) => c.mes === '2027-03').ocupados === 0 && s.estado.cupos.find((c) => c.mes === '2027-02').ocupados === 2, 'El cupo se movió de marzo a febrero');
+          ok(s.estado.cupos.find((c) => c.mes === '2027-03').ocupados === 0 && s.estado.cupos.find((c) => c.mes === '2027-02').ocupados === 1, 'El cupo se movió de marzo a febrero');
         }],
         ['P17', 'Baja: conserva referencia e historial, libera el cupo y se oculta de lo activo', (ok) => {
           const s = sesion(); confirmar(s, ['srv-a'], { ...FORM, mes: '2027-03' });
@@ -2434,6 +2624,35 @@
           ok(filtrada.length === 1 && r.total === 100 && r.promedio === 100, 'Filtro «cafe»: 1 consulta, total 100');
           const todas = resumenRegistros(filtrarRegistros(s.estado.registros, {}));
           ok(todas.total === s.estado.registros.reduce((t, x) => t + x.total, 0) && todas.promedio === 150, 'Sin filtro: total 300 = suma de registros; promedio 150');
+        }],
+        ['P21', 'Trazabilidad: cada comando y evento queda anotado, la revisión general sube de a 1 y los cupos no se guardan', (ok) => {
+          const reloj = crearReloj(); let e = fixture();
+          const correr = (id, tipo, datos, extra = {}) => { const r = Motor.ejecutar(e, { id, tipo, datos, ...extra }, reloj); if (r.ok) e = r.estado; return r; };
+          correr('t1', 'SUMAR_SERVICIO', { servicioId: 'srv-a' });
+          correr('t2', 'SUMAR_SERVICIO', { servicioId: 'srv-b' });
+          const conf = correr('t3', 'CONFIRMAR_CONSULTA', { formulario: FORM, versionCatalogoRevisada: 1 });
+          ok(conf.ok && e.revision === 3 && igual(Object.values(e.comandos).map((c) => c.revisionResultante), [1, 2, 3]), 'Revisiones consecutivas 1, 2, 3');
+          const c = e.comandos.t3;
+          ok(c.id === 't3' && c.tipo === 'CONFIRMAR_CONSULTA' && c.entidad === 'registro' && c.entidadId === e.registros[0].id && c.actor === 'publico'
+             && typeof c.instante === 'string' && c.revisionEsperada === 2 && c.datos.formulario.nombre === 'Estudio Prueba', 'El comando guarda id, tipo, entidad, actor, instante, revisión esperada y datos');
+          const ev = e.eventos[e.eventos.length - 1];
+          ok(e.eventos.length === 3 && ev.comandoId === 't3' && ev.estadoAnterior === null && ev.estadoNuevo.estado === 'confirmada' && ev.efecto.includes('$300') && ev.revision === 3, 'El evento guarda comando de origen, estado anterior y nuevo y efecto ($300)');
+          const total = correr('t3', 'CONFIRMAR_CONSULTA', { formulario: FORM, versionCatalogoRevisada: 1 });
+          ok(total.repetido && e.eventos.length === 3 && e.revision === 3, 'Repetir el comando no agrega eventos ni revisión');
+          const antes = e;
+          const viejo = correr('t4', 'SUMAR_SERVICIO', { servicioId: 'srv-a' }, { revisionEsperada: 1 });
+          ok(!viejo.ok && viejo.error.codigo === 'REVISION_DESACTUALIZADA' && e === antes, 'Revisión esperada desactualizada: se rechaza sin cambios');
+          // Aprobación: dos eventos (la propuesta y el cambio en la consulta), con motivo
+          const reg = e.registros[0];
+          correr('t5', 'PROPONER_CAMBIO', { actor: 'ana', motivo: 'El cliente lo pidió', cambio: { tipo: 'CERRAR_REGISTRO', registroId: reg.id, revision: reg.revision } });
+          const propId = e.propuestas[0].id;
+          correr('t6', 'APROBAR_PROPUESTA', { actor: 'bruno', propuestaId: propId });
+          const ult = e.eventos.slice(-2);
+          ok(ult[0].tipo === 'PROPUESTA_APROBADA' && ult[1].tipo === 'CONSULTA_CERRADA' && ult[1].estadoAnterior.estado === 'confirmada' && ult[1].estadoNuevo.estado === 'cerrada'
+             && ult[1].motivo === 'El cliente lo pidió' && ult[1].actor === 'bruno', 'Aprobar deja el evento del cambio con estado anterior/nuevo, motivo y decisor');
+          const foto = instantanea(e, FORM);
+          ok(foto.schemaVersion === 2 && foto.revision === e.revision && foto.cupos.every((x) => x.ocupados === undefined), 'La instantánea lleva schemaVersion y revisión, sin contadores de cupos');
+          ok(desdeInstantanea(foto).estado.cupos.find((x) => x.mes === '2027-03').ocupados === 1, 'Al cargarla, los ocupados se recalculan desde las consultas (marzo 1)');
         }],
       ];
 
@@ -2765,7 +2984,7 @@
       // Exportar: descarga un archivo JSON con todos los datos
       function exportarCopia() {
         const copia = { app: CLAVE_GUARDADO, exportadoEn: new Date().toISOString(),
-                        ...estadoRef.current, formulario: datosRef.current, version: VERSION_DATOS };
+                        ...instantanea(estadoRef.current, datosRef.current) };
         const blob = new Blob([JSON.stringify(copia, null, 2)], { type: 'application/json' });
         const enlace = document.createElement('a');
         enlace.href = URL.createObjectURL(blob);
@@ -2778,8 +2997,7 @@
 
       // Restaurar: aplica una copia YA comprobada
       function aplicarCopia(datosCopia) {
-        const { version, formulario, ...nuevoEstado } = datosCopia;
-        return reemplazarTodo(nuevoEstado, formulario);
+        return reemplazarTodo(datosCopia.estado, datosCopia.formulario);
       }
 
       // Restablecer: vuelve a los datos de ejemplo
@@ -2805,8 +3023,7 @@
           let d;
           try { d = JSON.parse(e.newValue); } catch (err) { return; }
           if (validarDatosGuardados(d).length > 0) return;
-          const nuevo = { catalogo: d.catalogo, cupos: d.cupos, registros: d.registros,
-                          consulta: { preciosVistos: {}, ...d.consulta }, comandos: d.comandos, propuestas: d.propuestas || [] };
+          const nuevo = desdeInstantanea(d).estado;
           estadoRef.current = nuevo;
           setEstado(nuevo);
         }
