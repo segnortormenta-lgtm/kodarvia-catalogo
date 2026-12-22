@@ -1064,42 +1064,57 @@
       const serv = (id) => catalogo.servicios.find((s) => s.id === id);
       const antes = (dias) => new Date(hoy.getTime() - dias * 86400000).toISOString();
       const mesActual = claveMes(hoy, 0), mesSiguiente = claveMes(hoy, 1);
-      // Consultas ya confirmadas que explican los cupos iniciales (actual: 3 de 4; siguiente: 1 de 4)
+
+      // 1) Datos de partida (como una versión 1 recién migrada: revisión 1, sin eventos ni comandos).
+      //    Cuatro consultas confirmadas que explican los cupos iniciales (actual: 3 de 4; siguiente: 1 de 4).
       const casos = [
         { n: 1, dias: 12, nombre: 'Cafetería Puerto Sur', rubro: 'Gastronomía', mes: mesActual, ids: ['srv-logotipo-paleta', 'srv-carta-menu'], comentario: 'Abrimos en marzo y necesitamos logo y carta.' },
         { n: 2, dias: 9, nombre: 'Almacén Doña Rosa', rubro: 'Comercio', mes: mesActual, ids: ['srv-landing'], comentario: '' },
         { n: 3, dias: 6, nombre: 'Hostal Valle Claro', rubro: 'Turismo', mes: mesActual, ids: ['srv-identidad-visual'], comentario: 'Queremos renovar toda la imagen.' },
         { n: 4, dias: 3, nombre: 'Pilates Norte', rubro: 'Salud y bienestar', mes: mesSiguiente, ids: ['srv-pack-redes', 'srv-gestion-redes'], comentario: '' },
       ];
-      const registros = []; const comandos = {}; const eventos = [];
-      casos.forEach((c) => {
+      const registros = casos.map((c) => {
         const instante = antes(c.dias);
         const lineas = c.ids.map((id) => { const s = serv(id); return {
           servicioId: s.id, nombre: s.nombre, area: s.area, precioAplicado: s.precioDesde, plazoDias: s.plazoDias,
           ...(s.unidad ? { unidad: s.unidad } : {}), ...(s.tipoPlazo ? { tipoPlazo: s.tipoPlazo } : {}), cantidad: 1, cantidadMaxima: 1 }; });
-        const total = lineas.reduce((t, l) => t + l.precioAplicado, 0);
-        const registro = {
+        return {
           id: 'reg-semilla-' + c.n, codigo: 'TXE-' + String(c.n).padStart(3, '0'), estado: 'confirmada', fecha: instante, versionCatalogo: 1,
-          lineas, total, datos: { nombre: c.nombre, rubro: c.rubro, mes: c.mes, comentario: c.comentario },
+          lineas, total: lineas.reduce((t, l) => t + l.precioAplicado, 0), datos: { nombre: c.nombre, rubro: c.rubro, mes: c.mes, comentario: c.comentario },
           historial: [{ fecha: instante, accion: 'Consulta confirmada' }], revision: 1, ajustes: [],
         };
-        registros.push(registro);
-        const datosCmd = { formulario: { ...registro.datos }, versionCatalogoRevisada: 1 };
-        const cmdId = 'cmd-semilla-' + c.n;
-        comandos[cmdId] = { id: cmdId, tipo: 'CONFIRMAR_CONSULTA', entidad: 'registro', entidadId: registro.id, actor: 'publico', instante,
-                            revisionEsperada: c.n - 1, datos: datosCmd, huella: Motor.huella('CONFIRMAR_CONSULTA', datosCmd), estado: 'aplicado',
-                            resultado: { registroId: registro.id, codigo: registro.codigo }, revisionResultante: c.n };
-        eventos.push({ id: 'ev-semilla-' + c.n, comandoId: cmdId, tipo: 'CONSULTA_CONFIRMADA', entidad: 'registro', entidadId: registro.id,
-                       actor: 'publico', instante, revision: c.n, estadoAnterior: null, estadoNuevo: 'confirmada',
-                       efecto: 'Consulta ' + registro.codigo + ' confirmada: total ' + formatoCLP(total) + '; reserva 1 cupo de ' + nombreMes(c.mes) + '.',
-                       datos: { codigo: registro.codigo, total, mes: c.mes } });
       });
-      const cupos = [0, 1, 2].map((i) => ({ mes: claveMes(hoy, i), capacidad: CAPACIDAD_MES_NUEVO }));
-      return conOcupados({
-        revision: casos.length, catalogo, cupos, registros,
-        consulta: { ids: [], versionCatalogo: null, preciosVistos: {} },
-        propuestas: [], eventos, comandos,
+      let estado = conOcupados({
+        revision: 1, catalogo, cupos: [0, 1, 2].map((i) => ({ mes: claveMes(hoy, i), capacidad: CAPACIDAD_MES_NUEVO })), registros,
+        consulta: { ids: [], versionCatalogo: null, preciosVistos: {} }, propuestas: [], eventos: [], comandos: {},
       });
+
+      // 2) Historial: 6 comandos pasados por el propio motor (5 aplicados con revisiones 2 a 6 y 1 rechazado sin evento).
+      let t = new Date(hoy.getFullYear(), hoy.getMonth(), hoy.getDate() - 2, 6, 0).getTime(); const cuenta = {}; // empieza a las 9:00 (6:00 + 3 h)
+      const reloj = { ahora: () => new Date(t).toISOString(), nuevoId: (prefijo) => prefijo + '-semilla-' + (cuenta[prefijo] = (cuenta[prefijo] || 0) + 1) };
+      const reg = (id) => estado.registros.find((r) => r.id === id);
+      const pasos = [
+        ['PROPONER_CAMBIO', { actor: 'ana', motivo: 'Le entregamos el presupuesto final y lo aceptó.', cambio: { tipo: 'CERRAR_REGISTRO', registroId: 'reg-semilla-1', revision: 1 } }],
+        ['APROBAR_PROPUESTA', { actor: 'bruno', propuestaId: 'prop-semilla-1' }],
+        ['PROPONER_CAMBIO', { actor: 'ana', motivo: 'El cliente pidió figurar como «Pilates Norte Studio».',
+                              cambio: { tipo: 'CORREGIR_REGISTRO', registroId: 'reg-semilla-4', revision: 1, cambios: { ...reg('reg-semilla-4').datos, nombre: 'Pilates Norte Studio' } } }],
+        ['PROPONER_CAMBIO', { actor: 'ana', motivo: 'El cliente avisó que quizá desiste.', cambio: { tipo: 'DAR_DE_BAJA', registroId: 'reg-semilla-2', revision: 1 } }],
+        ['RECHAZAR_PROPUESTA', { actor: 'bruno', propuestaId: 'prop-semilla-3', motivo: 'Confirmó por correo que sigue adelante.' }],
+        ['APROBAR_PROPUESTA', { actor: 'carla', propuestaId: 'prop-semilla-2' }],
+      ];
+      pasos.forEach(([tipo, datos], i) => {
+        t += (i === 3 ? 18 : 3) * 3600000; // 3 h entre acciones; las tres últimas, al día siguiente
+        const id = 'cmd-semilla-' + (i + 1);
+        const r = Motor.ejecutar(estado, { id, tipo, datos }, reloj);
+        if (r.ok) { estado = r.estado; return; }
+        // Comando rechazado: queda anotado como tal, sin evento y sin cambiar la revisión
+        const { entidad, entidadId } = { entidad: 'propuesta', entidadId: datos.propuestaId || null };
+        estado = { ...estado, comandos: { ...estado.comandos, [id]: {
+          id, tipo, entidad, entidadId, actor: datos.actor, instante: reloj.ahora(), revisionEsperada: estado.revision, datos,
+          huella: Motor.huella(tipo, datos), estado: 'rechazado', error: { codigo: r.error.codigo, mensaje: r.error.mensaje }, revisionResultante: estado.revision,
+        } } };
+      });
+      return estado;
     }
     // Compatibilidad con el nombre anterior
     function estadoDeEjemplo(hoy = new Date()) { return crearSemilla(hoy); }
@@ -2694,6 +2709,23 @@
           const alm = crearAlmacen(() => st);
           ok(alm.guardar({ ...r1.datos.estado, formulario: r1.datos.formulario }), 'Se guarda la copia restaurada');
           ok(st.getItem('otra-app') === 'no tocar' && st.getItem(CLAVE_GUARDADO + ':copia-v1') === 'copia vieja' && Object.keys(st.datos).length === 3, 'Solo cambia la clave de la app; el resto queda intacto');
+        }],
+        ['P23', 'Semilla con historial: 6 comandos (5 aplicados con revisiones 2 a 6 y 1 rechazado sin evento), propuestas, cierre y actores distintos', (ok) => {
+          const e = crearSemilla(new Date(2027, 1, 10));
+          const cmds = Object.values(e.comandos);
+          const aplicados = cmds.filter((c) => c.estado === 'aplicado'), rechazados = cmds.filter((c) => c.estado === 'rechazado');
+          ok(cmds.length === 6 && aplicados.length === 5 && rechazados.length === 1, '6 comandos: 5 aplicados y 1 rechazado');
+          ok(igual(aplicados.map((c) => c.revisionResultante), [2, 3, 4, 5, 6]) && e.revision === 6, 'Revisiones consecutivas 2 a 6 (la 1 es el punto de partida)');
+          ok(!e.eventos.some((ev) => ev.comandoId === rechazados[0].id) && rechazados[0].error.codigo === 'SIN_PERMISO', 'El rechazado (Carla intenta aprobar) no tiene evento');
+          ok(aplicados.every((c) => e.eventos.some((ev) => ev.comandoId === c.id)), 'Cada comando aplicado tiene su evento');
+          const pend = e.propuestas.filter((x) => x.estado === 'pendiente'), rech = e.propuestas.filter((x) => x.estado === 'rechazada');
+          ok(pend.length === 1 && pend[0].cambio.tipo === 'CORREGIR_REGISTRO' && e.registros.find((r) => r.id === pend[0].registroId).datos.nombre === 'Pilates Norte', 'Propuesta de ajuste pendiente y NO aplicada (TXE-004 sigue igual)');
+          ok(rech.length === 1 && rech[0].motivoRechazo && e.registros.find((r) => r.id === rech[0].registroId).estado === 'confirmada', 'Propuesta rechazada con motivo (TXE-002 sigue confirmada)');
+          ok(e.registros.filter((r) => r.estado === 'cerrada').length === 1 && e.registros[0].estado === 'cerrada', '1 cierre (TXE-001)');
+          ok(e.propuestas.every((x) => !x.resueltaPor || x.resueltaPor !== x.creadaPor) && new Set(cmds.map((c) => c.actor)).size === 3, 'Creador y decisor distintos; tres actores (Ana, Bruno, Carla)');
+          ok(e.cupos[0].ocupados === 3 && e.cupos[1].ocupados === 1 && e.cupos[2].ocupados === 0, 'Cupos: 3, 1 y 0 ocupados (el cierre conserva su cupo)');
+          ok(validarDatosGuardados(instantanea(e, FORMULARIO_VACIO)).length === 0, 'La semilla pasa la validación completa');
+          ok(igual(crearSemilla(new Date(2027, 1, 10)), e), 'Es reproducible: misma fecha, mismos datos');
         }],
       ];
 
