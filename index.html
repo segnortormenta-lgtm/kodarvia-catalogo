@@ -2854,6 +2854,18 @@
           const libre = s.probar('PROPONER_CAMBIO', { actor: 'ana', motivo: 'Motivo de prueba', cambio: { tipo: 'BORRAR_SERVICIO', servicioId: 'srv-b' } });
           ok(libre.ok, 'Un servicio sin usar (srv-b) sí se puede proponer borrar');
         }],
+        ['P19', 'Resumen e indicadores: cuadran con el filtro y sin datos no muestran 0', (ok) => {
+          const vacio = resumenRegistros([]);
+          ok(vacio.cantidad === 0 && vacio.total === null && vacio.promedio === null, 'Sin datos: total y promedio vacíos (se muestra «Sin datos»), no 0');
+          const s = sesion();
+          confirmar(s, ['srv-a'], { ...FORM, nombre: 'Café Uno' });
+          confirmar(s, ['srv-b'], { ...FORM, nombre: 'Tienda Dos' });
+          const filtrada = filtrarRegistros(s.estado.registros, { busqueda: 'cafe' });
+          const r = resumenRegistros(filtrada);
+          ok(filtrada.length === 1 && r.total === 100 && r.promedio === 100, 'Filtro «cafe»: 1 consulta, total 100');
+          const todas = resumenRegistros(filtrarRegistros(s.estado.registros, {}));
+          ok(todas.total === s.estado.registros.reduce((t, x) => t + x.total, 0) && todas.promedio === 150, 'Sin filtro: total 300 = suma de registros; promedio 150');
+        }],
         ['P20', 'Cierre: la consulta atendida queda «Cerrada», conserva su cupo y ya no admite cambios', (ok) => {
           const s = sesion(); confirmar(s, ['srv-a'], { ...FORM, mes: '2027-03' });
           const id = s.estado.registros[0].id;
@@ -2866,18 +2878,6 @@
           ok(filtrarRegistros(s.estado.registros).length === 1 && filtrarRegistros(s.estado.registros, { estado: 'cerrada' }).length === 1, 'Sigue en las activas y en el filtro «Cerradas»');
           const corr = s.probar('PROPONER_CAMBIO', { actor: 'ana', motivo: 'Corregir cerrada', cambio: { tipo: 'CORREGIR_REGISTRO', registroId: id, revision: 2, cambios: { comentario: 'x' } } });
           ok(!corr.ok, 'Una consulta cerrada ya no admite correcciones');
-        }],
-        ['P19', 'Resumen e indicadores: cuadran con el filtro y sin datos no muestran 0', (ok) => {
-          const vacio = resumenRegistros([]);
-          ok(vacio.cantidad === 0 && vacio.total === null && vacio.promedio === null, 'Sin datos: total y promedio vacíos (se muestra «Sin datos»), no 0');
-          const s = sesion();
-          confirmar(s, ['srv-a'], { ...FORM, nombre: 'Café Uno' });
-          confirmar(s, ['srv-b'], { ...FORM, nombre: 'Tienda Dos' });
-          const filtrada = filtrarRegistros(s.estado.registros, { busqueda: 'cafe' });
-          const r = resumenRegistros(filtrada);
-          ok(filtrada.length === 1 && r.total === 100 && r.promedio === 100, 'Filtro «cafe»: 1 consulta, total 100');
-          const todas = resumenRegistros(filtrarRegistros(s.estado.registros, {}));
-          ok(todas.total === s.estado.registros.reduce((t, x) => t + x.total, 0) && todas.promedio === 150, 'Sin filtro: total 300 = suma de registros; promedio 150');
         }],
         ['P21', 'Trazabilidad: cada comando y evento queda anotado, la revisión general sube de a 1 y los cupos no se guardan', (ok) => {
           const reloj = crearReloj(); let e = fixture();
@@ -2984,6 +2984,76 @@
           const txt = informeConciliacion(sab3, conciliar(sab3));
           ok(txt.includes('✗ Cupos') && txt.includes('hay diferencias'), 'El informe documenta la diferencia');
           ok(igual(semilla, crearSemilla(new Date(2027, 1, 10))), 'Conciliar no modifica los datos');
+        }],
+        ['P25', 'Reintento tras un fallo del adaptador: con el mismo id se guarda una sola operación', (ok) => {
+          let fallar = true;
+          const st = crearStorageMemoria({}, (k) => fallar && k === CLAVE_GUARDADO);
+          const alm = crearAlmacen(() => st);
+          const reloj = crearReloj();
+          const s = sesion(); s.run('SUMAR_SERVICIO', { servicioId: 'srv-a' }); s.run('SUMAR_SERVICIO', { servicioId: 'srv-b' });
+          const comando = { id: 'confirmar-1', tipo: 'CONFIRMAR_CONSULTA', datos: { formulario: FORM, versionCatalogoRevisada: 1 } };
+          const r1 = ejecutarYGuardar({ estado: s.estado, formulario: FORM, comando, alm, puedeGuardar: true, reloj });
+          ok(!r1.ok && r1.error.codigo === 'GUARDADO_FALLIDO' && r1.estado === s.estado, '1.er intento: falla el guardado y el estado queda como estaba');
+          fallar = false; // se libera el espacio
+          const r2 = ejecutarYGuardar({ estado: r1.estado, formulario: FORM, comando, alm, puedeGuardar: true, reloj });
+          ok(r2.ok && r2.estado.registros.length === 1 && r2.estado.registros[0].total === 300, '2.º intento con el mismo id: se confirma una vez ($300)');
+          const r3 = ejecutarYGuardar({ estado: r2.estado, formulario: FORM, comando, alm, puedeGuardar: true, reloj });
+          ok(r3.ok && r3.repetido && r3.estado === r2.estado, '3.er intento (doble clic): mismo resultado, sin efecto nuevo');
+          const g = JSON.parse(st.getItem(CLAVE_GUARDADO));
+          ok(g.registros.length === 1 && Object.values(g.comandos).filter((c) => c.tipo === 'CONFIRMAR_CONSULTA').length === 1
+             && g.eventos.filter((e) => e.tipo === 'CONSULTA_CONFIRMADA').length === 1, 'Guardado: 1 consulta, 1 comando de confirmación y 1 evento');
+          ok(desdeInstantanea(g).estado.cupos.find((c) => c.mes === '2027-03').ocupados === 1, 'El cupo de marzo baja una sola vez');
+        }],
+        ['P26', 'Límites inclusivos con reloj fijo: los valores del borde se aceptan y uno más allá se rechaza', (ok) => {
+          const s = sesion(); confirmar(s, ['srv-a']);
+          const dia = diaLocal(FECHA_FIJA);
+          const siguiente = diaLocal(new Date(new Date(FECHA_FIJA).getTime() + 86400000).toISOString());
+          const anterior = diaLocal(new Date(new Date(FECHA_FIJA).getTime() - 86400000).toISOString());
+          const n = (f) => filtrarRegistros(s.estado.registros, f).length;
+          ok(n({ desde: dia, hasta: dia }) === 1, 'Filtro «desde» = «hasta» = el día de la consulta: se incluye');
+          ok(n({ desde: siguiente }) === 0 && n({ hasta: anterior }) === 0, 'Un día después o antes: se excluye');
+          const cupos = s.estado.cupos;
+          const v = (f) => validarDatosConsulta({ ...FORM, ...f }, cupos);
+          ok(!v({ nombre: 'abc' }).nombre && v({ nombre: 'ab' }).nombre, 'Nombre: 3 caracteres sí, 2 no');
+          ok(!v({ nombre: 'x'.repeat(60) }).nombre && v({ nombre: 'x'.repeat(61) }).nombre, 'Nombre: 60 caracteres sí, 61 no');
+          ok(!v({ comentario: 'x'.repeat(400) }).comentario && v({ comentario: 'x'.repeat(401) }).comentario, 'Comentario: 400 caracteres sí, 401 no');
+          ok(!v({ mes: '2027-02' }).mes && estadoCupo(cupos.find((c) => c.mes === '2027-02')) === 'Último cupo', 'Mes con exactamente 1 libre: se puede elegir');
+          const precio = (x) => validarCambio(s.estado, { tipo: 'EDITAR_SERVICIO', servicioId: 'srv-a', campos: { precioDesde: x } });
+          ok(!precio(1) && !precio(LIMITES_CONFIG.precioMax) && precio(0) && precio(LIMITES_CONFIG.precioMax + 1), 'Precio: 1 y el máximo sí; 0 y máximo + 1 no');
+          const plazo = (x) => validarCambio(s.estado, { tipo: 'EDITAR_SERVICIO', servicioId: 'srv-a', campos: { plazoDias: x } });
+          ok(!plazo(1) && !plazo(365) && plazo(0) && plazo(366), 'Plazo: 1 y 365 días sí; 0 y 366 no');
+          const cap = (x) => validarCambio(s.estado, { tipo: 'CAMBIAR_CAPACIDAD', mes: '2027-03', capacidad: x });
+          ok(!cap(1) && !cap(50) && cap(0) && cap(51), 'Capacidad de marzo (1 confirmada): 1 y 50 sí; 0 y 51 no');
+        }],
+        ['P27', 'Renovación de meses con reloj fijo: el último segundo del mes no cambia nada; al empezar el mes nuevo sale uno y entra otro con 4', (ok) => {
+          const base = [{ mes: '2026-12', capacidad: 4 }, { mes: '2027-01', capacidad: 2 }, { mes: '2027-02', capacidad: 4 }];
+          ok(renovarMeses(base, new Date(2026, 11, 31, 23, 59, 59)) === base, '31/12 a las 23:59:59: sin cambios');
+          const enero = renovarMeses(base, new Date(2027, 0, 1, 0, 0, 0));
+          ok(igual(enero.map((c) => c.mes), ['2027-01', '2027-02', '2027-03']) && enero[2].capacidad === 4 && enero[0].capacidad === 2, '1/1 a las 00:00: sale diciembre, entra marzo con 4 y enero conserva su capacidad');
+          ok(igual(renovarMeses(base, new Date(2027, 3, 15)).map((c) => c.mes), ['2027-04', '2027-05', '2027-06']), 'Si pasaron varios meses, quedan los tres siguientes');
+          // Al abrir la app en enero con datos de diciembre: se renueva, se guarda y no se pierde ninguna consulta
+          const semilla = crearSemilla(new Date(2026, 11, 10));
+          const st = crearStorageMemoria({ [CLAVE_GUARDADO]: JSON.stringify(instantanea(semilla, FORMULARIO_VACIO)) });
+          const inicio = cargarInicio(crearAlmacen(() => st), new Date(2027, 0, 1, 9, 0));
+          const g = JSON.parse(st.getItem(CLAVE_GUARDADO));
+          ok(igual(g.cupos.map((c) => c.mes), ['2027-01', '2027-02', '2027-03']) && g.registros.length === 4, 'Se guarda la renovación y se conservan las 4 consultas');
+          ok(inicio.estado.cupos[0].ocupados === 1 && conciliar(inicio.estado).todoCoincide, 'Enero conserva su consulta (1 ocupado) y la conciliación sigue cuadrando');
+        }],
+        ['P28', 'Caso de aceptación con el catálogo real: Logotipo + Carta = $420.000 y confirmar en el mes actual lo deja «Completo»', (ok) => {
+          const hoy = new Date(2026, 11, 22, 10, 0);
+          const s = sesion(crearSemilla(hoy));
+          const actual = () => s.estado.cupos.find((c) => c.mes === claveMes(hoy));
+          ok(estadoCupo(actual()) === 'Último cupo', 'El mes actual empieza en «Último cupo»');
+          s.run('SUMAR_SERVICIO', { servicioId: 'srv-logotipo-paleta' }); s.run('SUMAR_SERVICIO', { servicioId: 'srv-carta-menu' });
+          const total = s.estado.consulta.ids.reduce((t, id) => t + s.estado.catalogo.servicios.find((x) => x.id === id).precioDesde, 0);
+          ok(total === 420000, 'Total de la consulta: $420.000');
+          const r = s.run('CONFIRMAR_CONSULTA', { formulario: { ...FORM, rubro: 'Gastronomía', mes: claveMes(hoy) }, versionCatalogoRevisada: s.estado.consulta.versionCatalogo });
+          ok(r.ok && r.resultado.codigo === 'TXE-005' && s.estado.registros[4].total === 420000, 'Se confirma como TXE-005 con $420.000 congelados');
+          ok(estadoCupo(actual()) === 'Completo', 'El mes actual queda «Completo»');
+          s.run('SUMAR_SERVICIO', { servicioId: 'srv-folleto-afiche' });
+          const otra = s.probar('CONFIRMAR_CONSULTA', { formulario: { ...FORM, mes: claveMes(hoy) }, versionCatalogoRevisada: s.estado.consulta.versionCatalogo });
+          ok(!otra.ok && otra.error.campos.mes, 'Otra consulta en ese mes se rechaza');
+          ok(conciliar(s.estado).todoCoincide, 'La conciliación cuadra tras el caso');
         }],
       ];
 
