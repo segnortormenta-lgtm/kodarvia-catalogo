@@ -770,6 +770,12 @@
       registros.forEach((x) => { r[x.id] = { estado: x.estado, revision: x.revision || 1, mes: x.datos.mes, total: x.total }; });
       return { revision, registros: r };
     }
+    // Reparto de los ocupados de un mes: reservados (consulta confirmada, proyecto por hacer)
+    // y atendidos (consulta cerrada, proyecto entregado). Ambos ocupan cupo; una baja no.
+    function repartoDelMes(registros, mes) {
+      const delMes = registros.filter((r) => r.datos && r.datos.mes === mes);
+      return { reservados: delMes.filter((r) => r.estado === 'confirmada').length, atendidos: delMes.filter((r) => r.estado === 'cerrada').length };
+    }
     // Estado en memoria con los ocupados ya calculados
     function conOcupados(estado) {
       return { ...estado, cupos: estado.cupos.map((c) => ({ mes: c.mes, capacidad: c.capacidad, ocupados: ocupadosDelMes(estado.registros, c.mes) })) };
@@ -2360,12 +2366,12 @@
     }
 
     // Fila de un mes con su capacidad
-    function FilaCupo({ cupo, actor, alProponer, pendiente }) {
+    function FilaCupo({ cupo, actor, alProponer, pendiente, reparto }) {
       const [valor, setValor] = React.useState(String(cupo.capacidad));
       const [motivo, setMotivo] = React.useState('');
       const [msg, setMsg] = React.useState('');
       const n = parseInt(valor, 10);
-      const aviso = Number.isNaN(n) ? '' : n < cupo.ocupados ? 'No puede ser menor que ' + cupo.ocupados + ' (consultas ya confirmadas).' : '';
+      const aviso = Number.isNaN(n) ? '' : n < cupo.ocupados ? 'No puede ser menor que ' + cupo.ocupados + ' (cupos ya ocupados por consultas reservadas o atendidas).' : '';
       function enviar() {
         const r = alProponer({ tipo: 'CAMBIAR_CAPACIDAD', mes: cupo.mes, capacidad: n }, motivo);
         setMsg(r.ok ? 'Propuesta enviada.' : r.error.mensaje);
@@ -2374,7 +2380,7 @@
         <li className="border-b border-tinta py-3 text-sm">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <span className="font-titulo font-bold">{nombreMes(cupo.mes)}</span>
-            <span>Capacidad {cupo.capacidad} · confirmadas {cupo.ocupados} · libres {cuposLibres(cupo)}</span>
+            <span>Capacidad {cupo.capacidad} · ocupados {cupo.ocupados}{reparto ? ' (' + reparto.reservados + (reparto.reservados === 1 ? ' reservado' : ' reservados') + ', ' + reparto.atendidos + (reparto.atendidos === 1 ? ' atendido' : ' atendidos') + ')' : ''} · libres {cuposLibres(cupo)}</span>
           </div>
           {pendiente && <p className="mt-1 text-xs text-acento-texto font-semibold">Hay una propuesta pendiente para este mes.</p>}
           {puede(actor, 'PROPONER_CAMBIO') && (
@@ -2504,8 +2510,9 @@
               <h2 className="font-titulo font-bold text-2xl">Cupos por mes</h2>
               <ul className="mt-3 border-t border-tinta">
                 {estado.cupos.map((c) => <FilaCupo key={c.mes + '-' + c.capacidad + '-' + actor} cupo={c} actor={actor} alProponer={proponer}
-                                                   pendiente={hayPendiente((x) => x.mes === c.mes)} />)}
+                                                   pendiente={hayPendiente((x) => x.mes === c.mes)} reparto={repartoDelMes(estado.registros, c.mes)} />)}
               </ul>
+              <p className="mt-2 text-xs text-tinta/60">Reservado: consulta confirmada, proyecto todavía por hacer. Atendido: consulta cerrada, proyecto entregado. Los dos ocupan cupo; una consulta dada de baja lo libera.</p>
             </section>
 
             {/* Historial de propuestas */}
@@ -3050,6 +3057,16 @@
           const otra = s.probar('CONFIRMAR_CONSULTA', { formulario: { ...FORM, mes: claveMes(hoy) }, versionCatalogoRevisada: s.estado.consulta.versionCatalogo });
           ok(!otra.ok && otra.error.campos.mes, 'Otra consulta en ese mes se rechaza');
           ok(conciliar(s.estado).todoCoincide, 'La conciliación cuadra tras el caso');
+        }],
+        ['P29', 'Unidades y redondeos: pesos enteros sin decimales, promedio redondeado a la unidad y reparto reservado/atendido', (ok) => {
+          const r = (totales) => resumenRegistros(totales.map((t) => ({ total: t })));
+          ok(r([100, 200, 200]).promedio === 167, 'Promedio de 100, 200 y 200 (166,67) se redondea a 167');
+          ok(r([100, 201]).promedio === 151, 'Promedio de 100 y 201 (150,5) se redondea hacia arriba: 151');
+          ok(r([100, 200]).total === 300 && Number.isInteger(r([100, 201]).promedio), 'El total es la suma exacta y el promedio siempre es entero');
+          ok(formatoCLP(420000) === '$420.000' && formatoCLP(1234567) === '$1.234.567', 'Formato chileno: $420.000 y $1.234.567, sin decimales');
+          const e = crearSemilla(new Date(2027, 1, 10));
+          const rep = repartoDelMes(e.registros, e.cupos[0].mes);
+          ok(rep.reservados === 2 && rep.atendidos === 1 && rep.reservados + rep.atendidos === e.cupos[0].ocupados, 'Semilla, mes actual: 2 reservados + 1 atendido = 3 ocupados');
         }],
       ];
 

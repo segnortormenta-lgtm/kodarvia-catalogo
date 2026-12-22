@@ -59,19 +59,76 @@ Tipos: `SERVICIO_SUMADO`, `SERVICIO_QUITADO`, `CONSULTA_REVISADA`, `CONSULTA_CON
 | `carla` | Carla | Auditora | ninguno (solo consulta) |
 | `publico` | — | Visitante del catálogo | Comandos públicos |
 
-## 2. Estados de una consulta
+## 2. Relaciones
 
-```
-(consulta en curso) --CONFIRMAR--> confirmada --cierre aprobado--> cerrada   (conserva cupo; ya no admite cambios)
-                                        |
-                                        +--baja aprobada--> baja            (libera cupo; oculta de lo activo; no se borra)
-                                        |
-                                        +--corrección aprobada--> confirmada (revisión + 1, ajuste vinculado)
-```
+| Desde | Hacia | Cómo se enlaza | Cardinalidad |
+|---|---|---|---|
+| Línea de una consulta | Servicio | `lineas[].servicioId` | muchas líneas → 1 servicio |
+| Consulta confirmada | Cupo (mes) | `datos.mes` | muchas consultas → 1 mes |
+| Ajuste | Consulta y propuesta | vive en `registro.ajustes[]`; `propuestaId` | 1 ajuste → 1 propuesta aprobada |
+| Propuesta | Consulta, servicio o mes | `registroId`, `cambio.servicioId` o `cambio.mes` | muchas propuestas → 1 elemento |
+| Propuesta | Personas | `creadaPor`, `resueltaPor` (siempre distintas) | — |
+| Evento | Comando | `comandoId` | 1 comando aplicado → 1 o más eventos; 1 rechazado → 0 |
+| Evento | Elemento afectado | `entidad` + `entidadId` | muchos eventos → 1 elemento |
+| Comando | Persona | `actor` | muchos comandos → 1 persona |
+| Consulta en curso | Servicios | `consulta.ids` | sin repetidos |
+
+Todas las referencias se validan al cargar, migrar y restaurar: una referencia a algo que no existe invalida la copia entera.
+
+## 3. Dato editable, cálculo derivado e instantánea histórica
+
+| Tipo | Qué es | Ejemplos | Regla |
+|---|---|---|---|
+| **Dato editable** | Configuración vigente; cambia solo con una propuesta aprobada | Servicios (nombre, precio, plazo, «Esto incluye», activo), capacidad de cada mes | Cada cambio sube la versión del catálogo y deja evento |
+| **Cálculo derivado** | Se recalcula siempre desde su origen; **nunca se guarda** | Cupos ocupados, reservados y atendidos, libres, estado del mes, total y promedio del resumen, conciliación | Sin contadores independientes que puedan divergir |
+| **Instantánea histórica** | Se congela al confirmar y no se reescribe | `precioAplicado`, `total`, `versionCatalogo`, `datosOriginales`, ajustes, historial, eventos, comandos, foto de partida | Las correcciones se añaden como ajustes; nada se borra físicamente |
+
+## 4. Recurso reservado y recurso atendido
+
+El recurso limitado es el **cupo de un mes**. Una consulta lo ocupa de dos formas distintas:
+
+| Estado de la consulta | Situación del cupo | ¿Ocupa cupo? |
+|---|---|---|
+| `confirmada` | **Reservado:** el proyecto está comprometido pero todavía no se hizo | Sí |
+| `cerrada` | **Atendido** (consumido): el proyecto se entregó | Sí |
+| `baja` | Liberado | No |
+
+El Editor muestra el reparto por mes, por ejemplo «ocupados 3 (2 reservados, 1 atendido)». Sumar servicios a la consulta en curso no reserva nada.
+
+## 5. Transiciones válidas
+
+### Consulta
+
+| Estado actual | Acción | Quién | Estado nuevo | Efecto |
+|---|---|---|---|---|
+| — (en curso) | `CONFIRMAR_CONSULTA` | público | `confirmada` | Reserva 1 cupo; congela precios; código TXE-NNN |
+| `confirmada` | Corrección aprobada | Operación propone, Revisor aprueba | `confirmada` | Revisión + 1; ajuste vinculado; si cambia el mes, el cupo se mueve |
+| `confirmada` | Cierre aprobado | Operación propone, Revisor aprueba | `cerrada` | Revisión + 1; el cupo pasa de reservado a atendido |
+| `confirmada` | Baja aprobada | Operación propone, Revisor aprueba | `baja` | Revisión + 1; libera el cupo; se oculta de lo activo |
+| `cerrada` o `baja` | Cualquiera | — | (sin cambio) | Rechazada: estados finales |
 
 Solo una consulta `confirmada` admite corrección, cierre o baja.
 
-## 3. Comandos
+### Propuesta
+
+| Estado actual | Acción | Quién | Estado nuevo |
+|---|---|---|---|
+| — | `PROPONER_CAMBIO` | Operación | `pendiente` |
+| `pendiente` | `APROBAR_PROPUESTA` (revalida antes) | Revisor distinto del creador | `aprobada` |
+| `pendiente` | `RECHAZAR_PROPUESTA` (con motivo) | Revisor | `rechazada` |
+| `aprobada` o `rechazada` | Cualquiera | — | (sin cambio; rechazada: estados finales) |
+
+### Servicio
+
+| Estado actual | Cambio aprobado | Estado nuevo | Condición |
+|---|---|---|---|
+| — | `ALTA_SERVICIO` | activo | Id nuevo y único |
+| activo | `DESACTIVAR_SERVICIO` | inactivo | Las consultas que lo usan lo conservan |
+| inactivo | `REACTIVAR_SERVICIO` | activo | — |
+| activo o inactivo | `EDITAR_SERVICIO` | (mismo) | El id no cambia; las consultas confirmadas conservan su precio |
+| activo o inactivo | `BORRAR_SERVICIO` | eliminado | Solo si no aparece en ninguna consulta |
+
+## 6. Comandos
 
 | Comando | Quién | Efecto |
 |---|---|---|
@@ -85,7 +142,7 @@ Solo una consulta `confirmada` admite corrección, cierre o baja.
 
 Tipos de cambio que puede llevar una propuesta: `EDITAR_SERVICIO`, `DESACTIVAR_SERVICIO`, `REACTIVAR_SERVICIO`, `ALTA_SERVICIO`, `BORRAR_SERVICIO`, `CAMBIAR_CAPACIDAD`, `CORREGIR_REGISTRO` (emprendimiento, rubro, mes o comentario), `CERRAR_REGISTRO`, `DAR_DE_BAJA`.
 
-## 4. Reglas (invariantes)
+## 7. Reglas que nunca se rompen
 
 1. **Todo o nada:** un comando rechazado devuelve el estado intacto (el mismo objeto).
 2. **Idempotencia:** mismo id y mismos datos → un solo efecto y el mismo resultado. Mismo id con otros datos → `COMANDO_REPETIDO_CON_OTROS_DATOS`, sin escrituras.
@@ -98,7 +155,7 @@ Tipos de cambio que puede llevar una propuesta: `EDITAR_SERVICIO`, `DESACTIVAR_S
 
 Códigos de rechazo: `COMANDO_INVALIDO`, `SIN_IDENTIFICAR`, `SIN_PERMISO`, `COMANDO_REPETIDO_CON_OTROS_DATOS`, `REVISION_DESACTUALIZADA`, `ERROR_INTERNO`, `CONSULTA_VACIA`, `SERVICIO_INEXISTENTE`, `SERVICIO_INACTIVO`, `SERVICIO_NO_DISPONIBLE`, `DATOS_INVALIDOS`, `MOTIVO_OBLIGATORIO`, `CAMBIO_INVALIDO`, `CAMBIO_YA_NO_VALIDO`, `PROPUESTA_INEXISTENTE`, `PROPUESTA_RESUELTA`, `AUTOAPROBACION`, `SIN_GUARDADO`, `GUARDADO_FALLIDO`.
 
-## 5. Formato guardado (instantánea)
+## 8. Formato guardado (instantánea)
 
 Clave `txerrera-catalogo` en localStorage:
 
@@ -122,7 +179,7 @@ Clave `txerrera-catalogo` en localStorage:
 - **Migración 1 → 2:** añade `revision: 1`, `eventos: []`, `comandos: {}` y la foto de partida; conserva ids y cantidades; valida todo antes de reemplazar; guarda el original en `txerrera-catalogo:copia-v1`.
 - **Validación** (al cargar, migrar y restaurar): se rechaza entera una copia desconocida, truncada, con ids duplicados (servicios, consultas, códigos, propuestas, eventos), con referencias inexistentes (servicios, consultas, comandos, personas), con totales que no son la suma de sus líneas, con más consultas que capacidad, con una propuesta decidida por su creador o con eventos de un comando rechazado o con revisión posterior a la general. No hay restauración parcial ni resiembra.
 
-## 6. Semilla
+## 9. Semilla
 
 - **Punto de partida (revisión 1):** cuatro consultas confirmadas que explican los cupos: tres en el mes actual (TXE-001 a TXE-003) y una en el siguiente (TXE-004).
 - **Historial (6 comandos):**
@@ -132,8 +189,9 @@ Clave `txerrera-catalogo` en localStorage:
   4. Ana propone dar de baja TXE-002 → revisión 5.
   5. Bruno la **rechaza** con motivo → revisión 6.
   6. Carla intenta aprobar la corrección → **rechazado** (`SIN_PERMISO`), sin evento.
+- Las 6 acciones se generan **una sola vez**, al crear la semilla en la primera visita, pasando por el propio motor para que todo cuadre. Después quedan guardadas como historial y **nunca se vuelven a ejecutar al cargar**: se conservan cupos, cantidades y correlativos.
 - Fechas relativas al día en que se abre la app, en horario de oficina. Con una misma fecha, la semilla es idéntica (prueba P23).
 
-## 7. Conciliación
+## 10. Conciliación
 
 Se reconstruye cada consulta: origen = evento `CONSULTA_CONFIRMADA` o, si no lo hay, la foto de partida; después se aplica el `estadoNuevo` de sus eventos en orden. Se compara con la ficha (estado, revisión, mes y total), el total activo por cuatro caminos (fichas, resumen, exportación y eventos), los ocupados por mes y la secuencia de revisiones. Una consulta sin evento de confirmación ni foto de partida se marca como «sin origen».

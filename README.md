@@ -2,7 +2,7 @@
 
 Catálogo con el que un estudio de diseño muestra sus servicios y recibe consultas ya armadas. Proyecto para Kodarvia. Cliente (alias): **Txerrera Estudio Creativo**, Chile. Reto: «Lista de diseño con identidad estable».
 
-Una emprendedora va a abrir una cafetería y necesita logo, carta y redes. En lugar de preguntar servicio por servicio, arma su lista, ve un total estimado, elige el mes de inicio con cupo y deja la consulta lista para que el estudio la lea con todo el contexto.
+Una emprendedora de La Serena va a abrir una cafetería y necesita logo, carta y redes. En lugar de preguntar servicio por servicio, arma su lista, ve un total estimado, elige el mes de inicio con cupo y deja la consulta lista para que el estudio la lea con todo el contexto.
 
 ## Previsualización
 
@@ -15,6 +15,17 @@ Se actualiza sola con cada cambio subido al repositorio. Todos los datos son fic
 - **En línea:** abrir la dirección de previsualización.
 - **En local:** descargar `index.html` y `estilos.css`, dejarlos **juntos en la misma carpeta** y abrir `index.html` con doble clic en un navegador actual (Chrome, Edge, Firefox). Hace falta conexión a internet porque React, Babel y las tipografías se cargan desde internet. No hay que instalar nada.
 
+## Stack
+
+| Pedido en el briefing | Cómo se cumple |
+|---|---|
+| React | React 18. Se carga desde internet junto con Babel, que traduce el código al abrir la página: no hay que instalar nada ni compilar. |
+| Tailwind CSS | Tailwind 3, ya compilado en `estilos.css` (configuración en `tailwind.config.js`). |
+| localStorage | Única persistencia: una instantánea versionada bajo la clave `txerrera-catalogo`. |
+| Lovable | No se usó. El briefing admite entregar un repositorio en GitHub o un proyecto en Lovable; esta entrega es un repositorio en GitHub con previsualización en GitHub Pages. |
+
+Sin servidor, sin servicios externos de cobro, mensajería, mapas ni IA. WhatsApp solo se abre con el texto preparado y la persona decide si lo envía.
+
 ## Archivos del repositorio
 
 | Archivo | Para qué sirve |
@@ -22,7 +33,7 @@ Se actualiza sola con cada cambio subido al repositorio. Todos los datos son fic
 | `index.html` | La aplicación completa: pantallas, motor de reglas, guardado y pruebas. |
 | `estilos.css` | Estilos de Tailwind ya compilados. Sin él, la página se ve sin diseño. |
 | `tailwind.config.js` | Paleta y tipografías. Solo hace falta para regenerar `estilos.css` si se cambian clases en `index.html` (el comando está dentro del archivo). |
-| `DOMINIO.md` | Especificación de dominio: entidades, estados, reglas, comandos, eventos y formato de datos. |
+| `DOMINIO.md` | Especificación de dominio: entidades y relaciones, dato editable / derivado / histórico, transiciones válidas, reglas, comandos, eventos y formato de datos. |
 | `README.md` | Este documento. |
 
 ## Recorrido de demostración (unos 10 minutos)
@@ -39,7 +50,7 @@ Se actualiza sola con cada cambio subido al repositorio. Todos los datos son fic
    - Como **Carla (Auditora)**: bajar hasta **Conciliación** → «✓ Todo coincide» y el mismo total por cuatro caminos. Buscar «TXE-005» en el historial de eventos.
 7. Pie → **Editor de configuración (demo)**: como Ana, proponer subir el precio de un servicio; como Bruno, aprobarlo. La consulta TXE-005 conserva el precio con el que se confirmó.
 8. Pie → **Tus datos**: Exportar copia, y luego Restaurar esa copia (se comprueba entera y pide confirmación).
-9. Pie → **Pruebas automáticas** → «Ejecutar pruebas»: **28 de 28**.
+9. Pie → **Pruebas automáticas** → «Ejecutar pruebas»: **29 de 29**.
 10. Pie → **Herramientas de la demo** → «Simular fallo en el próximo guardado», y luego sumar un servicio: no se aplica y se avisa; el siguiente intento funciona.
 
 ## Catálogo (datos de ejemplo del briefing)
@@ -111,6 +122,7 @@ En las pantallas internas hay un selector «Estoy actuando como». No hay contra
 - Propuestas para editar, desactivar, reactivar, dar de alta o borrar servicios y cambiar capacidades, con motivo, vista previa y confirmación.
 - Cada servicio conserva su id; el catálogo sube de versión con cada cambio aprobado.
 - No se puede bajar la capacidad por debajo de lo ya comprometido ni borrar servicios usados en alguna consulta (se pueden desactivar).
+- Cada mes muestra sus cupos ocupados separando **reservados** (consulta confirmada, proyecto por hacer) y **atendidos** (consulta cerrada, proyecto entregado). Ambos ocupan cupo; una baja lo libera.
 
 ## Trazabilidad
 
@@ -151,7 +163,7 @@ Si algo no cuadra, se marca ✗ y se explica la diferencia. «Copiar informe» g
 
 - En el **localStorage** del navegador, bajo una clave propia: `txerrera-catalogo`. La app no lee ni borra claves de otras páginas.
 - Se guarda una **instantánea versionada**: `schemaVersion` 2, revisión general, entidades, eventos, comandos aplicados y foto del punto de partida.
-- **Primera visita:** se carga y se guarda la semilla solo si no existe la clave.
+- **Primera visita:** se carga y se guarda la semilla solo si no existe la clave. Las 6 acciones de ejemplo de su historial se generan una sola vez, al crearla, y nunca se vuelven a ejecutar al cargar: se conservan cupos, cantidades y correlativos.
 - **Primero se guarda, después se muestra:** si el guardado falla, no se aplica nada, se conservan el estado anterior y el borrador, y el reintento con el mismo id guarda una sola operación.
 - Datos dañados o incoherentes: aviso, y no se sobrescriben ni se resiembran.
 - **Migración desde la versión 1** (`schemaVersion` 1: entidades de la semilla, sin eventos ni comandos): añade revisión 1, eventos y comandos vacíos, conserva ids y cantidades, valida todo antes de reemplazar y guarda copia del original en `txerrera-catalogo:copia-v1`.
@@ -166,7 +178,7 @@ Si algo no cuadra, se marca ✗ y se explica la diferencia. «Copiar informe» g
 
 ## Pruebas automáticas
 
-- **28 pruebas** sobre datos de prueba aislados, un **almacén en memoria** y un **reloj fijo**: no tocan los datos reales y dan siempre el mismo resultado.
+- **29 pruebas** sobre datos de prueba aislados, un **almacén en memoria** y un **reloj fijo**: no tocan los datos reales y dan siempre el mismo resultado.
 - **Cómo ejecutarlas:** botón «Ejecutar pruebas» en el pie, o en la consola del navegador (F12 → Console): `TxerreraPruebas.ejecutar()`.
 - Antes de ejecutarse, todas figuran como «no ejecutada»: ninguna se da por aprobada sin ejecutarse.
 
@@ -178,6 +190,7 @@ Si algo no cuadra, se marca ✗ y se explica la diferencia. «Copiar informe» g
 | Fallo del adaptador; el reintento guarda una sola operación | P09, P10, P25 |
 | Migración v1 | P11, P12, P22 |
 | Reloj fijo y límites inclusivos | P02, P26, P27 |
+| Unidades y redondeos (pesos enteros, promedio) | P29 |
 | «Sin datos» si el denominador es cero | P19, P24 |
 | Perfiles, propuestas, correcciones, cierres y bajas | P14 a P18, P20 |
 | Trazabilidad, semilla y conciliación | P21, P23, P24 |
