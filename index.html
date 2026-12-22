@@ -783,6 +783,13 @@
     function ocupadosDelMes(registros, mes) {
       return registros.filter((r) => r.estado !== 'baja' && r.datos && r.datos.mes === mes).length;
     }
+    // Foto del punto de partida: resumen congelado de las consultas que ya existían cuando empezó el historial
+    // (semilla o migración). La conciliación la usa como origen de esas consultas.
+    function fotoDePartida(registros, revision) {
+      const r = {};
+      registros.forEach((x) => { r[x.id] = { estado: x.estado, revision: x.revision || 1, mes: x.datos.mes, total: x.total }; });
+      return { revision, registros: r };
+    }
     // Estado en memoria con los ocupados ya calculados
     function conOcupados(estado) {
       return { ...estado, cupos: estado.cupos.map((c) => ({ mes: c.mes, capacidad: c.capacidad, ocupados: ocupadosDelMes(estado.registros, c.mes) })) };
@@ -799,6 +806,7 @@
         propuestas: estado.propuestas || [],
         eventos: estado.eventos || [],
         comandos: estado.comandos || {},
+        partida: estado.partida || null,
         formulario: formulario || FORMULARIO_VACIO,
       };
     }
@@ -808,7 +816,7 @@
         estado: conOcupados({
           revision: d.revision || 0, catalogo: d.catalogo, cupos: d.cupos, registros: d.registros,
           consulta: { preciosVistos: {}, ...d.consulta }, propuestas: d.propuestas || [],
-          eventos: d.eventos || [], comandos: d.comandos || {},
+          eventos: d.eventos || [], comandos: d.comandos || {}, partida: d.partida || null,
         }),
         formulario: { ...FORMULARIO_VACIO, ...(d.formulario || {}) },
       };
@@ -982,6 +990,11 @@
           if (esEntero(d.revision) && esEntero(e.revision) && e.revision > d.revision) p.push('Evento ' + (i + 1) + ': tiene una revisión posterior a la de los datos.');
         });
       }
+      // Foto del punto de partida (opcional): solo puede citar consultas que existen
+      if (d.partida !== undefined && d.partida !== null) {
+        if (typeof d.partida !== 'object' || !esEntero(d.partida.revision) || !d.partida.registros || typeof d.partida.registros !== 'object') p.push('El punto de partida no tiene el formato correcto.');
+        else Object.keys(d.partida.registros).forEach((id) => { if (!idsRegistros.has(id)) p.push('El punto de partida hace referencia a una consulta inexistente (' + id + ').'); });
+      }
       if (!d.formulario || typeof d.formulario !== 'object') p.push('El formulario guardado no tiene el formato correcto.');
       return p;
     }
@@ -1005,6 +1018,7 @@
         propuestas: v1.propuestas || [],
         eventos: [],
         comandos: {},
+        partida: fotoDePartida(v1.registros.filter((r) => r && r.id && r.datos), 1),
         formulario: v1.formulario || FORMULARIO_VACIO,
       };
     }
@@ -1012,8 +1026,9 @@
     function desarrolloAV2(d) {
       const comandos = {};
       Object.entries(d.comandos || {}).forEach(([id, c]) => { comandos[id] = { id, estado: 'aplicado', ...c }; });
+      const revision = Object.keys(comandos).length;
       return {
-        schemaVersion: 2, revision: Object.keys(comandos).length,
+        schemaVersion: 2, revision, partida: fotoDePartida((d.registros || []).filter((r) => r && r.id && r.datos), revision),
         catalogo: d.catalogo, cupos: (d.cupos || []).map((c) => ({ mes: c.mes, capacidad: c.capacidad })),
         registros: d.registros || [], consulta: d.consulta || { ids: [], versionCatalogo: null, preciosVistos: {} },
         propuestas: d.propuestas || [], eventos: [], comandos, formulario: d.formulario || FORMULARIO_VACIO,
@@ -1087,6 +1102,7 @@
       let estado = conOcupados({
         revision: 1, catalogo, cupos: [0, 1, 2].map((i) => ({ mes: claveMes(hoy, i), capacidad: CAPACIDAD_MES_NUEVO })), registros,
         consulta: { ids: [], versionCatalogo: null, preciosVistos: {} }, propuestas: [], eventos: [], comandos: {},
+        partida: fotoDePartida(registros, 1),
       });
 
       // 2) Historial: 6 comandos pasados por el propio motor (5 aplicados con revisiones 2 a 6 y 1 rechazado sin evento).
@@ -1592,6 +1608,116 @@
       return { cantidad, total, promedio: Math.round(total / cantidad) };
     }
 
+
+    /* =========================================================
+       CONCILIACIÓN (para la Auditora; solo lee, nunca cambia datos)
+       Reconstruye cada consulta a partir de los eventos y lo compara con:
+       la ficha de cada consulta, el resumen de la Bandeja, la copia exportable
+       y los cupos. Devuelve cada comprobación con sus diferencias explicadas.
+       ========================================================= */
+    function conciliar(estado) {
+      const registros = estado.registros || [], eventos = estado.eventos || [], comandos = estado.comandos || {};
+      const foto = (r) => ({ estado: r.estado, revision: r.revision || 1, mes: r.datos.mes, total: r.total });
+      // 1) Reconstrucción desde los eventos
+      const reconstruidas = {};
+      registros.forEach((r) => {
+        const propios = eventos.filter((e) => e.entidad === 'registro' && e.entidadId === r.id);
+        const confirmada = propios.find((e) => e.tipo === 'CONSULTA_CONFIRMADA');
+        // Sin evento de confirmación: su origen es la foto del punto de partida (consultas anteriores al historial)
+        const enPartida = estado.partida && estado.partida.registros && estado.partida.registros[r.id];
+        let f = confirmada ? { ...confirmada.estadoNuevo } : enPartida ? { ...enPartida } : null;
+        if (f) propios.filter((e) => e !== confirmada).forEach((e) => { if (e.estadoNuevo) f = { ...e.estadoNuevo }; });
+        reconstruidas[r.id] = f ? { ...f, sinOrigen: false } : { estado: 'baja', revision: 0, mes: null, total: 0, sinOrigen: true };
+      });
+      const resultado = [];
+      const agregar = (id, titulo, explicacion, diferencias) => resultado.push({ id, titulo, explicacion, ok: diferencias.length === 0, diferencias });
+
+      // Comprobación 1: cada ficha coincide con su reconstrucción
+      const dif1 = [];
+      registros.forEach((r) => {
+        const a = foto(r), b = reconstruidas[r.id];
+        if (b.sinOrigen) { dif1.push(r.codigo + ': no tiene evento de confirmación ni figura en el punto de partida (¿se agregó a mano?).'); return; }
+        ['estado', 'revision', 'mes', 'total'].forEach((k) => {
+          if (a[k] !== b[k]) dif1.push(r.codigo + ': la ficha dice ' + k + ' = ' + (k === 'total' ? formatoCLP(a[k]) : a[k]) + ', pero los eventos llevan a ' + (k === 'total' ? formatoCLP(b[k]) : b[k]) + '.');
+        });
+        if (r.lineas.reduce((t, l) => t + l.precioAplicado * l.cantidad, 0) !== r.total) dif1.push(r.codigo + ': el total no es la suma de sus servicios.');
+      });
+      agregar('consultas', 'Consultas: ficha = historial',
+        'Para cada consulta se parte de su confirmación (o del punto de partida, si es anterior al historial) y se aplican sus eventos en orden. El resultado tiene que ser igual a la ficha.', dif1);
+
+      // Comprobación 2: el total activo es igual por cuatro caminos
+      const activas = registros.filter((r) => r.estado !== 'baja');
+      const sumaFichas = activas.length ? activas.reduce((t, r) => t + r.total, 0) : null;
+      const resumen = resumenRegistros(filtrarRegistros(registros, { estado: 'activas' })).total;
+      let exportacion = null;
+      try {
+        const copia = JSON.parse(JSON.stringify(instantanea(estado, FORMULARIO_VACIO)));
+        const act = copia.registros.filter((r) => r.estado !== 'baja');
+        exportacion = act.length ? act.reduce((t, r) => t + r.total, 0) : null;
+      } catch (e) { exportacion = 'error'; }
+      const recActivas = registros.filter((r) => reconstruidas[r.id].estado !== 'baja');
+      const desdeEventos = recActivas.length ? recActivas.reduce((t, r) => t + reconstruidas[r.id].total, 0) : null;
+      const totales = { fichas: sumaFichas, resumen, exportacion, eventos: desdeEventos };
+      const dif2 = [];
+      const txt = (v) => (v === null ? 'Sin datos' : v === 'error' ? 'error' : formatoCLP(v));
+      [['resumen', 'el resumen de la Bandeja'], ['exportacion', 'la copia exportable'], ['eventos', 'la reconstrucción desde los eventos']].forEach(([k, nombre]) => {
+        if (totales[k] !== sumaFichas) dif2.push('La suma de las fichas da ' + txt(sumaFichas) + ', pero ' + nombre + ' da ' + txt(totales[k]) + '.');
+      });
+      agregar('totales', 'Total activo: ' + txt(sumaFichas),
+        'Suma de las consultas confirmadas y cerradas (las bajas no cuentan), calculada por cuatro caminos: fichas, resumen de la Bandeja, copia exportable y eventos.', dif2);
+
+      // Comprobación 3: cupos
+      const dif3 = [];
+      (estado.cupos || []).forEach((c) => {
+        const segunEventos = registros.filter((r) => reconstruidas[r.id].estado !== 'baja' && reconstruidas[r.id].mes === c.mes).length;
+        if (c.ocupados !== segunEventos) dif3.push(nombreMes(c.mes) + ': figuran ' + c.ocupados + ' ocupados, pero los eventos dan ' + segunEventos + '.');
+        if (segunEventos > c.capacidad) dif3.push(nombreMes(c.mes) + ': hay ' + segunEventos + ' consultas para una capacidad de ' + c.capacidad + '.');
+      });
+      agregar('cupos', 'Cupos ocupados = consultas de cada mes',
+        'Los ocupados de cada mes se comparan con las consultas activas de ese mes según los eventos, y no pueden superar la capacidad.', dif3);
+
+      // Comprobación 4: revisiones, comandos y eventos
+      const dif4 = [];
+      const lista = Object.values(comandos);
+      const conCambio = lista.filter((c) => c.estado !== 'rechazado' && eventos.some((e) => e.comandoId === c.id));
+      const revs = conCambio.map((c) => c.revisionResultante).sort((a, b) => a - b);
+      const partida = (estado.revision || 0) - revs.length;
+      revs.forEach((rv, i) => { if (rv !== partida + i + 1) dif4.push('Las revisiones no son consecutivas: se esperaba ' + (partida + i + 1) + ' y aparece ' + rv + '.'); });
+      if (partida < 0) dif4.push('Hay más acciones aplicadas que revisiones.');
+      if (estado.partida && estado.partida.revision !== partida) dif4.push('El punto de partida está en la revisión ' + estado.partida.revision + ', pero las acciones indican la ' + partida + '.');
+      lista.forEach((c) => {
+        const suyos = eventos.filter((e) => e.comandoId === c.id);
+        if (c.estado === 'rechazado' && suyos.length) dif4.push('La acción ' + c.id + ' fue rechazada pero tiene eventos.');
+        suyos.forEach((e) => { if (e.revision !== c.revisionResultante) dif4.push('El evento ' + e.id + ' dice revisión ' + e.revision + ', pero su acción terminó en la ' + c.revisionResultante + '.'); });
+      });
+      eventos.forEach((e) => { if (!comandos[e.comandoId]) dif4.push('El evento ' + e.id + ' no tiene una acción de origen.'); });
+      const nRech = lista.filter((c) => c.estado === 'rechazado').length;
+      const pl = (n, uno, varios) => n + ' ' + (n === 1 ? uno : varios);
+      agregar('revisiones', 'Revisión ' + (estado.revision || 0) + ' · ' + pl(lista.length, 'acción', 'acciones') + ' (' + pl(lista.length - nRech, 'aplicada', 'aplicadas') + ', ' + pl(nRech, 'rechazada', 'rechazadas') + ') · ' + pl(eventos.length, 'evento', 'eventos'),
+        'Cada acción aplicada que cambió algo sube la revisión en 1 y deja sus eventos; una rechazada no deja ninguno. La revisión ' + Math.max(0, partida) + ' es el punto de partida.', dif4);
+
+      return { comprobaciones: resultado, totales, reconstruidas, todoCoincide: resultado.every((c) => c.ok) };
+    }
+
+    // Informe en texto (para copiar y adjuntar a una revisión)
+    function informeConciliacion(estado, c, ahora = new Date()) {
+      const lineas = ['Conciliación · Txerrera Estudio Creativo (demo)', 'Fecha: ' + fechaHora(ahora.toISOString()) + ' · revisión ' + (estado.revision || 0), ''];
+      c.comprobaciones.forEach((x) => {
+        lineas.push((x.ok ? '✓ ' : '✗ ') + x.titulo + (x.ok ? ' — coincide' : ' — ' + x.diferencias.length + ' diferencia(s)'));
+        x.diferencias.forEach((d) => lineas.push('   · ' + d));
+      });
+      lineas.push('', c.todoCoincide ? 'Resultado: todo coincide.' : 'Resultado: hay diferencias que revisar.');
+      return lineas.join('\n');
+    }
+
+    // Nombres legibles de los tipos de evento
+    const NOMBRES_EVENTO = {
+      SERVICIO_SUMADO: 'Servicio sumado a la consulta', SERVICIO_QUITADO: 'Servicio quitado de la consulta', CONSULTA_REVISADA: 'Consulta revisada',
+      CONSULTA_CONFIRMADA: 'Consulta confirmada', PROPUESTA_CREADA: 'Propuesta creada', PROPUESTA_APROBADA: 'Propuesta aprobada',
+      PROPUESTA_RECHAZADA: 'Propuesta rechazada', CONSULTA_CORREGIDA: 'Consulta corregida', CONSULTA_CERRADA: 'Consulta cerrada',
+      CONSULTA_DADA_DE_BAJA: 'Consulta dada de baja', CAPACIDAD_CAMBIADA: 'Capacidad cambiada', CATALOGO_CAMBIADO: 'Catálogo cambiado',
+    };
+
     // WhatsApp del estudio. Vacío = la persona elige a quién enviarlo.
     // Cuando el estudio tenga su número, ponerlo aquí con código de país y sin «+» ni espacios, ej.: '56912345678'
     const WHATSAPP_ESTUDIO = '';
@@ -1831,7 +1957,85 @@
       );
     }
 
-    function PantallaBandeja({ registros, cupos, propuestas, alEnviar, irA, actor, alCambiarActor }) {
+    // Panel de conciliación e historial (solo lectura). Lo usa la Auditora.
+    function PanelConciliacion({ estado }) {
+      const c = React.useMemo(() => conciliar(estado), [estado]);
+      const [busqueda, setBusqueda] = React.useState('');
+      const [copiado, setCopiado] = React.useState('');
+      const nombrePersona = (id) => { const x = buscarPersona(id); return x ? x.nombre : id === 'publico' ? 'Público (catálogo)' : id; };
+      const codigoDe = (e) => { if (e.entidad !== 'registro') return ''; const r = estado.registros.find((x) => x.id === e.entidadId); return r ? r.codigo : ''; };
+      const q = normalizar(busqueda.trim());
+      const eventos = (estado.eventos || []).slice().reverse().filter((e) => !q || normalizar([e.tipo, NOMBRES_EVENTO[e.tipo], nombrePersona(e.actor), e.efecto, e.motivo, codigoDe(e)].join(' ')).includes(q));
+      const corto = (f) => (!f ? '—' : Object.entries(f).map(([k, v]) => k + ': ' + (k === 'total' ? formatoCLP(v) : typeof v === 'object' && v !== null ? '…' : v)).join(', '));
+      async function copiarInforme() {
+        const texto = informeConciliacion(estado, c);
+        try { await navigator.clipboard.writeText(texto); setCopiado('Informe copiado.'); }
+        catch (e) {
+          const t = document.createElement('textarea'); t.value = texto; document.body.appendChild(t); t.select();
+          let ok = false; try { ok = document.execCommand('copy'); } catch (err) { ok = false; }
+          t.remove(); setCopiado(ok ? 'Informe copiado.' : 'No se pudo copiar automáticamente.');
+        }
+      }
+      return (
+        <section className="mt-10" aria-labelledby="titulo-conciliacion">
+          <h2 id="titulo-conciliacion" className="font-titulo font-bold text-3xl tracking-tight">Conciliación</h2>
+          <p className="mt-2 text-sm text-tinta/70">Solo lectura: comprueba que los datos cuadran por caminos distintos. No cambia nada.</p>
+          <p role="status" className={'mt-4 px-4 py-3 border-2 font-medium ' + (c.todoCoincide ? 'border-petroleo text-petroleo bg-white' : 'border-acento text-acento-texto bg-white')}>
+            {c.todoCoincide ? '✓ Todo coincide: las ' + c.comprobaciones.length + ' comprobaciones dan el mismo resultado.' : '✗ Hay diferencias: revisá las comprobaciones marcadas.'}
+          </p>
+          <ul className="mt-4 grid gap-3 sm:grid-cols-2">
+            {c.comprobaciones.map((x) => (
+              <li key={x.id} className={'bg-white border-2 p-4 ' + (x.ok ? 'border-tinta' : 'border-acento')}>
+                <p className="flex items-start gap-2 font-medium">
+                  <span aria-hidden="true" className={x.ok ? 'text-petroleo' : 'text-acento-texto'}>{x.ok ? '✓' : '✗'}</span>
+                  <span>{x.titulo}<span className="sr-only">{x.ok ? ': coincide' : ': hay diferencias'}</span></span>
+                </p>
+                <p className="mt-1 text-xs text-tinta/60">{x.explicacion}</p>
+                {x.ok ? <p className="mt-2 text-sm text-petroleo">Coincide</p> : (
+                  <ul className="mt-2 space-y-1 text-sm text-acento-texto">
+                    {x.diferencias.map((d, i) => <li key={i} className="break-words">· {d}</li>)}
+                  </ul>
+                )}
+              </li>
+            ))}
+          </ul>
+          <dl className="mt-3 grid grid-cols-2 sm:grid-cols-4 gap-px bg-tinta/20 border border-tinta/20 text-sm" aria-label="Total activo por cada camino">
+            {[['Fichas', c.totales.fichas], ['Resumen', c.totales.resumen], ['Exportación', c.totales.exportacion], ['Eventos', c.totales.eventos]].map(([n, v]) => (
+              <div key={n} className="bg-papel px-3 py-2"><dt className="text-[11px] uppercase tracking-widest text-tinta/60">{n}</dt>
+                <dd className="font-titulo font-bold">{v === null ? 'Sin datos' : v === 'error' ? 'error' : formatoCLP(v)}</dd></div>
+            ))}
+          </dl>
+          <button type="button" onClick={copiarInforme} className="mt-3 min-h-[44px] px-4 border-2 border-tinta font-medium hover:bg-tinta hover:text-blanco">Copiar informe</button>
+          {copiado && <span role="status" className="ml-3 text-sm">{copiado}</span>}
+
+          <h3 className="mt-10 font-titulo font-bold text-2xl tracking-tight">Historial de eventos</h3>
+          <p className="mt-1 text-sm text-tinta/70">Lo más reciente primero. Cada evento indica la acción que lo originó, el estado de antes y el de después.</p>
+          <label className="block mt-3 text-sm font-medium max-w-md">Buscar en el historial
+            <input type="search" value={busqueda} onChange={(e) => setBusqueda(e.target.value)} placeholder="Código, persona o tipo"
+                   className="mt-1 w-full min-h-[44px] px-3 bg-white border-2 border-tinta text-base outline-none focus:border-acento" />
+          </label>
+          {eventos.length === 0 ? <p className="mt-4 text-sm">{(estado.eventos || []).length === 0 ? 'Todavía no hay eventos.' : 'Ningún evento coincide con la búsqueda.'}</p> : (
+            <ol className="mt-4 border-t border-tinta">
+              {eventos.map((e) => (
+                <li key={e.id} className="py-3 border-b border-tinta/30 text-sm">
+                  <p className="flex flex-wrap gap-x-2 items-baseline">
+                    <span className="font-medium">{NOMBRES_EVENTO[e.tipo] || e.tipo}</span>
+                    {codigoDe(e) && <span className="font-titulo font-bold">{codigoDe(e)}</span>}
+                    <span className="text-xs text-tinta/60">rev. {e.revision} · {fechaHora(e.instante)} · {nombrePersona(e.actor)}</span>
+                  </p>
+                  <p className="mt-1 break-words">{e.efecto}</p>
+                  {e.motivo && <p className="mt-1 text-xs break-words"><span className="uppercase tracking-widest text-tinta/60">Motivo: </span>{e.motivo}</p>}
+                  {e.entidad === 'registro' && <p className="mt-1 text-xs text-tinta/60 break-words">Antes: {corto(e.estadoAnterior)} → Después: {corto(e.estadoNuevo)}</p>}
+                  <p className="mt-1 text-[11px] text-tinta/50">Acción de origen: {e.comandoId}</p>
+                </li>
+              ))}
+            </ol>
+          )}
+        </section>
+      );
+    }
+
+    function PantallaBandeja({ registros, cupos, propuestas, alEnviar, irA, actor, alCambiarActor, estado }) {
       const [filtros, setFiltros] = React.useState({ busqueda: '', desde: '', hasta: '', estado: 'activas' });
       const [abierto, setAbierto] = React.useState(null);
       const cambiarFiltro = (campo, valor) => setFiltros((f) => ({ ...f, [campo]: valor }));
@@ -1959,6 +2163,26 @@
                               <li key={i} className="text-xs break-words"><span className="text-tinta/60">{fechaHora(h.fecha)}</span> · {h.accion}</li>
                             ))}
                           </ol>
+                          {(() => {
+                            // Propuestas ya resueltas sobre esta consulta (aprobadas o rechazadas), para verlo todo en un solo sitio
+                            const resueltas = (propuestas || []).filter((x) => x.registroId === r.id && x.estado !== 'pendiente');
+                            if (resueltas.length === 0) return null;
+                            const quien = (id) => nombreConRol(id);
+                            return (
+                              <div className="mt-4">
+                                <p className="text-xs uppercase tracking-widest text-tinta/60">Propuestas resueltas sobre esta consulta</p>
+                                <ul className="mt-1 space-y-2">
+                                  {resueltas.map((x) => (
+                                    <li key={x.id} className={'border-l-4 pl-3 text-xs break-words ' + (x.estado === 'aprobada' ? 'border-petroleo' : 'border-tinta/30')}>
+                                      <p><span className={'font-medium ' + (x.estado === 'aprobada' ? 'text-petroleo' : '')}>{x.estado === 'aprobada' ? '✓ Aprobada' : '✗ Rechazada'}</span> · {x.vistaPrevia}</p>
+                                      <p className="text-tinta/70">Propuesta por {quien(x.creadaPor)} · {fechaHora(x.fecha)}{x.motivo ? ' · motivo: ' + x.motivo : ''}</p>
+                                      <p className="text-tinta/70">{x.estado === 'aprobada' ? 'Aprobada' : 'Rechazada'} por {quien(x.resueltaPor)} · {fechaHora(x.fechaResolucion)}{x.motivoRechazo ? ' · motivo: ' + x.motivoRechazo : ''}</p>
+                                    </li>
+                                  ))}
+                                </ul>
+                              </div>
+                            );
+                          })()}
                           <AccionesRegistro key={r.id + '-' + actor} registro={r} cupos={cupos} propuestas={propuestas} alEnviar={alEnviar} actor={actor} />
                         </div>
                       )}
@@ -1966,6 +2190,12 @@
                   );
                 })}
               </ul>
+            )}
+
+            {buscarPersona(actor) && buscarPersona(actor).rol === 'auditor' ? (
+              <PanelConciliacion estado={estado} />
+            ) : (
+              <p className="mt-10 text-sm text-tinta/70 border-l-4 border-tinta/20 pl-3">La conciliación y el historial completo de eventos los consulta Carla (Auditora). Elegila en «Estoy actuando como» para verlos.</p>
             )}
           </div>
         </main>
@@ -2727,6 +2957,34 @@
           ok(validarDatosGuardados(instantanea(e, FORMULARIO_VACIO)).length === 0, 'La semilla pasa la validación completa');
           ok(igual(crearSemilla(new Date(2027, 1, 10)), e), 'Es reproducible: misma fecha, mismos datos');
         }],
+        ['P24', 'Conciliación: con datos sanos todo coincide; cada sabotaje se detecta en su comprobación', (ok) => {
+          const semilla = crearSemilla(new Date(2027, 1, 10));
+          const c0 = conciliar(semilla);
+          ok(c0.todoCoincide && c0.totales.fichas === c0.totales.eventos && c0.totales.fichas === c0.totales.exportacion && c0.totales.fichas === c0.totales.resumen, 'Semilla: todo coincide por los cuatro caminos (' + formatoCLP(c0.totales.fichas) + ')');
+          // Recorrido completo: confirmar, corregir el mes y dar de baja
+          const s = sesion(); confirmar(s, ['srv-a', 'srv-b']);
+          const id = s.estado.registros[0].id;
+          proponerSobre(s, 'CORREGIR_REGISTRO', id, { cambios: { mes: '2027-02' } }); aprobarUltima(s);
+          ok(conciliar(s.estado).todoCoincide, 'Tras confirmar ($300) y mover de mes: todo coincide');
+          proponerSobre(s, 'DAR_DE_BAJA', id); aprobarUltima(s);
+          const c1 = conciliar(s.estado);
+          ok(c1.todoCoincide && c1.totales.fichas === null && c1.totales.eventos === null, 'Tras la baja: coincide y el total activo es «Sin datos»');
+          const falla = (e) => conciliar(e).comprobaciones.filter((x) => !x.ok).map((x) => x.id).join(',');
+          const cambiarReg = (e, f) => ({ ...e, registros: e.registros.map((r, i) => (i === 1 ? f(r) : r)) });
+          const sab1 = cambiarReg(semilla, (r) => ({ ...r, total: r.total + 1000, lineas: r.lineas.map((l, i) => (i === 0 ? { ...l, precioAplicado: l.precioAplicado + 1000 } : l)) }));
+          ok(falla(sab1) === 'consultas,totales', 'Precio cambiado sin evento → fallan «consultas» y «totales» (' + falla(sab1) + ')');
+          const sab2 = conOcupados(cambiarReg(semilla, (r) => ({ ...r, estado: 'baja' })));
+          ok(falla(sab2) === 'consultas,totales,cupos', 'Baja sin evento → fallan «consultas», «totales» y «cupos» (' + falla(sab2) + ')');
+          const sab3 = { ...semilla, cupos: semilla.cupos.map((c, i) => (i === 0 ? { ...c, ocupados: 1 } : c)) };
+          ok(falla(sab3) === 'cupos', 'Contador de cupos alterado → falla «cupos» (' + falla(sab3) + ')');
+          const sab4 = { ...semilla, eventos: semilla.eventos.map((e, i) => (i === 0 ? { ...e, revision: 9 } : e)) };
+          ok(falla(sab4) === 'revisiones', 'Evento con revisión equivocada → falla «revisiones» (' + falla(sab4) + ')');
+          const sab5 = { ...semilla, registros: [...semilla.registros, { ...semilla.registros[3], id: 'reg-inventado', codigo: 'TXE-099' }] };
+          ok(falla(sab5).startsWith('consultas'), 'Consulta agregada a mano (sin evento ni punto de partida) → falla «consultas» (' + falla(sab5) + ')');
+          const txt = informeConciliacion(sab3, conciliar(sab3));
+          ok(txt.includes('✗ Cupos') && txt.includes('hay diferencias'), 'El informe documenta la diferencia');
+          ok(igual(semilla, crearSemilla(new Date(2027, 1, 10))), 'Conciliar no modifica los datos');
+        }],
       ];
 
       let ultimo = null;
@@ -3170,7 +3428,7 @@
               <PantallaEditor estado={estado} actor={actor} alCambiarActor={setActor} alEnviar={enviarAlMotor} />
             ) : vista === 'bandeja' ? (
               <PantallaBandeja registros={estado.registros} cupos={estado.cupos} propuestas={estado.propuestas} alEnviar={enviarAlMotor} irA={irA}
-                               actor={actor} alCambiarActor={setActor} />
+                               actor={actor} alCambiarActor={setActor} estado={estado} />
             ) : (
               <PantallaConfirmada registro={ultimaConfirmada} irA={irA} />
             )
