@@ -24,10 +24,14 @@
     a:focus-visible, button:focus-visible, summary:focus-visible, input[type=radio]:focus-visible, input[type=file]:focus-visible {
       outline: 3px solid #FF5A4E; outline-offset: 2px;
     }
+    /* Títulos y zonas que reciben el foco al cambiar de pantalla: sin marco (no se pueden pulsar) */
+    [tabindex="-1"]:focus { outline: none; }
   </style>
 </head>
 <body class="bg-papel text-tinta font-texto antialiased">
   <div id="raiz"></div>
+  <!-- Avisos para lectores de pantalla (no se ve) -->
+  <div id="anuncios" role="status" aria-live="polite" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap"></div>
 
   <script type="text/babel">
     /* =========================================================
@@ -1288,17 +1292,15 @@
                 {formatoCLP(servicio.precioDesde)}{servicio.unidad && <span className="block text-xs font-medium text-tinta/60 tracking-normal">{servicio.unidad}</span>}
               </span>
             </div>
-            {enConsulta ? (
-              <button key="en-consulta" type="button" disabled
-                      className="mt-4 w-full min-h-[48px] bg-petroleo text-blanco font-titulo font-bold cursor-default">
-                ✓ En tu consulta
-              </button>
-            ) : (
-              <button key="sumar" type="button" onClick={() => alSumar(servicio.id)}
-                      className="mt-4 w-full min-h-[48px] bg-tinta text-blanco font-titulo font-bold hover:bg-acento hover:text-tinta transition-colors">
-                Sumar a mi consulta
-              </button>
-            )}
+            {/* Un único botón que cambia de aspecto: así, al sumar con el teclado, el foco no se pierde */}
+            <button type="button" aria-disabled={enConsulta ? 'true' : undefined}
+                    onClick={() => { if (!enConsulta) alSumar(servicio.id); }}
+                    className={'mt-4 w-full min-h-[48px] font-titulo font-bold ' + (enConsulta
+                      ? 'bg-petroleo text-blanco cursor-default'
+                      : 'bg-tinta text-blanco hover:bg-acento hover:text-tinta transition-colors')}>
+              {enConsulta ? '✓ En tu consulta' : 'Sumar a mi consulta'}
+            </button>
+            <span className="sr-only" role="status">{enConsulta ? servicio.nombre + ': sumado a tu consulta.' : ''}</span>
           </div>
         </article>
       );
@@ -1329,7 +1331,7 @@
     // Catálogo completo: las cinco áreas una debajo de otra
     function Catalogo({ servicios, idsEnConsulta, alSumar }) {
       return (
-        <main id="catalogo" className="px-4 sm:px-8 pt-12 pb-16">
+        <main id="catalogo" tabIndex={-1} className="px-4 sm:px-8 pt-12 pb-16">
           <div className="max-w-7xl mx-auto">
             <h2 className="font-titulo font-bold text-sm uppercase tracking-[0.25em]">Catálogo de servicios</h2>
             {AREAS.map((a, i) => (
@@ -1849,6 +1851,7 @@
         const r = alEnviar('PROPONER_CAMBIO', { actor, cambio, motivo });
         if (!r.ok) { setError(r.error.mensaje); return; }
         setHecho('Propuesta enviada. Queda pendiente hasta que un revisor la decida; mientras tanto la consulta no cambia.');
+        anunciarYEnfocar(null, 'Propuesta enviada.');
         setModo(null);
       }
 
@@ -1887,7 +1890,7 @@
                 <>
                   <p className="mt-1 text-xs text-tinta/60">Los servicios y precios no se cambian: son los aplicados al confirmar.</p>
                   <label className="block mt-3 text-sm font-medium">Emprendimiento
-                    <input value={form.nombre} maxLength={LIMITES.nombreMax} onChange={(e) => setForm({ ...form, nombre: e.target.value })} className={campo} />
+                    <input autoFocus value={form.nombre} maxLength={LIMITES.nombreMax} onChange={(e) => setForm({ ...form, nombre: e.target.value })} className={campo} />
                   </label>
                   <label className="block mt-3 text-sm font-medium">Rubro
                     <select value={form.rubro} onChange={(e) => setForm({ ...form, rubro: e.target.value })} className={campo}>
@@ -1913,7 +1916,7 @@
               {modo === 'cerrar' && <p className="mt-1 text-sm">Cerrar significa que el estudio ya atendió la consulta. Conserva su código, su historial y su cupo.</p>}
               {modo === 'baja' && <p className="mt-1 text-sm">La consulta no se borra: queda como «Dada de baja», conserva su código e historial, deja de contarse y libera el cupo de {nombreMes(registro.datos.mes)}.</p>}
               <label className="block mt-3 text-sm font-medium">Motivo *
-                <input value={motivo} onChange={(e) => setMotivo(e.target.value)}
+                <input autoFocus={modo !== 'corregir'} value={motivo} onChange={(e) => setMotivo(e.target.value)}
                        placeholder={modo === 'corregir' ? 'Ej.: el cliente pidió empezar en febrero' : modo === 'cerrar' ? 'Ej.: le enviamos el presupuesto final' : 'Ej.: el cliente desistió'} className={campo} />
               </label>
               <div className="mt-3 text-sm">
@@ -2093,8 +2096,8 @@
                 {lista.map((r) => {
                   const estaAbierto = abierto === r.id;
                   return (
-                    <li key={r.id} className="border-b border-tinta">
-                      <button type="button" onClick={() => setAbierto(estaAbierto ? null : r.id)} aria-expanded={estaAbierto}
+                    <li key={r.id} className="border-b border-tinta" data-foco-tras-resolver>
+                      <button type="button" data-foco-destino onClick={() => setAbierto(estaAbierto ? null : r.id)} aria-expanded={estaAbierto}
                               className="w-full text-left py-4 flex items-start gap-3 hover:bg-white">
                         <div className="flex-1 min-w-0">
                           <div className="flex flex-wrap items-center gap-2">
@@ -2210,7 +2213,7 @@
         <div className="mt-3 border-2 border-tinta bg-white p-4 text-sm">
           <p className="font-titulo font-bold">Proponer cambios en «{servicio.nombre}»</p>
           <label className="block mt-3 font-medium">Nombre
-            <input value={f.nombre} maxLength={60} onChange={(e) => setF({ ...f, nombre: e.target.value })} className={campo} />
+            <input autoFocus value={f.nombre} maxLength={60} onChange={(e) => setF({ ...f, nombre: e.target.value })} className={campo} />
           </label>
           <div className="mt-3 grid grid-cols-2 gap-2">
             <label className="font-medium">Precio desde (CLP)
@@ -2261,7 +2264,7 @@
         <div className="mt-3 border-2 border-tinta bg-white p-4 text-sm">
           <p className="font-titulo font-bold">Proponer un servicio nuevo</p>
           <label className="block mt-3 font-medium">Nombre
-            <input value={f.nombre} maxLength={60} onChange={(e) => setF({ ...f, nombre: e.target.value })} placeholder="Ej.: Podcast de marca" className={campo} />
+            <input autoFocus value={f.nombre} maxLength={60} onChange={(e) => setF({ ...f, nombre: e.target.value })} placeholder="Ej.: Podcast de marca" className={campo} />
           </label>
           <label className="block mt-3 font-medium">Área
             <select value={f.area} onChange={(e) => setF({ ...f, area: e.target.value })} className={campo}>
@@ -2297,16 +2300,33 @@
     }
 
     // Una propuesta pendiente con sus botones (según quién eres)
+    // Avisa a los lectores de pantalla y lleva el foco a un punto cercano que siga existiendo
+    // (la tarjeta de una propuesta resuelta desaparece; sin esto, el foco del teclado se perdería)
+    function anunciarYEnfocar(desde, mensaje) {
+      const zona = document.getElementById('anuncios');
+      if (zona) { zona.textContent = ''; setTimeout(() => { zona.textContent = mensaje; }, 50); }
+      const ancla = desde && desde.closest('[data-foco-tras-resolver]');
+      const destino = ancla && (ancla.querySelector('[data-foco-destino]') || ancla);
+      setTimeout(() => { if (destino && document.contains(destino)) destino.focus({ preventScroll: true }); }, 0);
+    }
+
     function TarjetaPropuesta({ prop, actor, alEnviar }) {
       const [rechazando, setRechazando] = React.useState(false);
       const [motivo, setMotivo] = React.useState('');
       const [error, setError] = React.useState('');
+      const yo = React.useRef(null);
       const esMia = prop.creadaPor === actor;
       const puedeResolver = puede(actor, 'APROBAR_PROPUESTA');
-      function aprobar() { const r = alEnviar('APROBAR_PROPUESTA', { actor, propuestaId: prop.id }); if (!r.ok) setError(r.error.mensaje); }
-      function rechazar() { const r = alEnviar('RECHAZAR_PROPUESTA', { actor, propuestaId: prop.id, motivo }); if (!r.ok) setError(r.error.mensaje); }
+      function aprobar() {
+        const r = alEnviar('APROBAR_PROPUESTA', { actor, propuestaId: prop.id });
+        if (!r.ok) setError(r.error.mensaje); else anunciarYEnfocar(yo.current, 'Propuesta aprobada.');
+      }
+      function rechazar() {
+        const r = alEnviar('RECHAZAR_PROPUESTA', { actor, propuestaId: prop.id, motivo });
+        if (!r.ok) setError(r.error.mensaje); else anunciarYEnfocar(yo.current, 'Propuesta rechazada.');
+      }
       return (
-        <li className="border-2 border-tinta bg-white p-4 text-sm">
+        <li ref={yo} className="border-2 border-tinta bg-white p-4 text-sm">
           <ul className="space-y-1 font-medium">{prop.vistaPrevia.map((x, i) => <li key={i}>{x}</li>)}</ul>
           {prop.motivo && <p className="mt-2"><span className="text-xs uppercase tracking-widest text-tinta/60">Motivo: </span>{prop.motivo}</p>}
           <p className="mt-2 text-xs text-tinta/60">
@@ -2325,7 +2345,7 @@
           {rechazando && (
             <div className="mt-3">
               <label className="block font-medium">Motivo del rechazo *
-                <input value={motivo} onChange={(e) => setMotivo(e.target.value)} placeholder="Ej.: el precio no está aprobado por dirección"
+                <input autoFocus value={motivo} onChange={(e) => setMotivo(e.target.value)} placeholder="Ej.: el precio no está aprobado por dirección"
                        className="mt-1 w-full min-h-[44px] px-3 bg-white border-2 border-tinta text-base outline-none focus:border-acento" />
               </label>
               <div className="mt-2 flex flex-col sm:flex-row gap-2">
@@ -2404,8 +2424,8 @@
             <SelectorPersona actor={actor} alCambiar={alCambiarActor} />
 
             {/* Propuestas pendientes */}
-            <section className="mt-10">
-              <h2 className="font-titulo font-bold text-2xl">Propuestas pendientes ({pendientes.length})</h2>
+            <section className="mt-10" data-foco-tras-resolver>
+              <h2 data-foco-destino tabIndex={-1} className="font-titulo font-bold text-2xl">Propuestas pendientes ({pendientes.length})</h2>
               {pendientes.length === 0 ? <p className="mt-2 text-sm text-tinta/60">No hay propuestas pendientes.</p> : (
                 <ul className="mt-3 space-y-3">{pendientes.map((x) => <TarjetaPropuesta key={x.id + '-' + actor} prop={x} actor={actor} alEnviar={alEnviar} />)}</ul>
               )}
@@ -2454,7 +2474,7 @@
                             <div className="mt-3 border-2 border-tinta bg-blanco p-3">
                               <p className="font-medium">{describirCambio(estado, rapida).join(' ')}</p>
                               <label className="block mt-2 text-xs font-medium">Motivo de la propuesta *
-                                <input value={motivoRapida} onChange={(e) => setMotivoRapida(e.target.value)} placeholder="Ej.: ya no ofrecemos este servicio"
+                                <input autoFocus value={motivoRapida} onChange={(e) => setMotivoRapida(e.target.value)} placeholder="Ej.: ya no ofrecemos este servicio"
                                        className="mt-1 w-full min-h-[44px] px-3 bg-blanco border-2 border-tinta text-base outline-none focus:border-acento" />
                               </label>
                               <div className="mt-2 flex flex-col sm:flex-row gap-2">
@@ -3392,6 +3412,31 @@
         setAviso((a) => (ok ? (a === 'fallo' ? null : a) : 'fallo'));
       }, [datos]);
 
+      // Accesibilidad con teclado: si al pulsar un botón este desaparece (se cierra un formulario,
+      // se resuelve una propuesta…) y el foco queda perdido, se lleva al punto más cercano que siga existiendo:
+      // el mensaje recién mostrado de esa zona o, si no hay, su primer elemento usable.
+      React.useEffect(() => {
+        const ENFOCABLES = 'button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+        function alPulsar(e) {
+          const camino = [];
+          for (let n = e.target; n && n !== document.body; n = n.parentElement) camino.push(n);
+          setTimeout(() => {
+            const activo = document.activeElement;
+            if (activo && activo !== document.body) return; // el foco sigue en un sitio válido
+            if (camino[0] && camino[0].isConnected) return;  // el botón sigue ahí
+            const zona = camino.find((n) => n.isConnected);
+            if (!zona || zona.tagName === 'MAIN' || zona.id === 'raiz') return;
+            const mensaje = zona.querySelector('[role="status"]:not(:empty):not(#anuncios)');
+            const destino = zona.querySelector('[data-foco-destino]') || mensaje || zona.querySelector(ENFOCABLES);
+            if (!destino) return;
+            if (!destino.matches(ENFOCABLES) && !destino.hasAttribute('tabindex')) destino.setAttribute('tabindex', '-1');
+            destino.focus({ preventScroll: true });
+          }, 30);
+        }
+        document.addEventListener('click', alPulsar, true);
+        return () => document.removeEventListener('click', alPulsar, true);
+      }, []);
+
       // Si otra pestaña del mismo navegador cambia los datos, esta se actualiza
       // (así una corrección hecha en otra pestaña se detecta como revisión desactualizada)
       React.useEffect(() => {
@@ -3450,6 +3495,12 @@
         const destino = posicion.lugar === 'catalogo' ? document.getElementById('catalogo') : null;
         if (destino) destino.scrollIntoView({ behavior: 'auto', block: 'start' });
         else window.scrollTo(0, 0);
+        // Accesibilidad con teclado: al cambiar de pantalla, el foco pasa al título de la pantalla nueva
+        // (no en la primera carga, para no saltarse la cabecera)
+        if (posicion.n > 0) {
+          const titulo = destino || document.querySelector('main h1') || document.querySelector('h1');
+          if (titulo) { if (!titulo.hasAttribute('tabindex')) titulo.setAttribute('tabindex', '-1'); titulo.focus({ preventScroll: true }); }
+        }
       }, [posicion]);
 
       const idsEnConsulta = estado.consulta.ids;
