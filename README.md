@@ -192,6 +192,7 @@ Si algo no cuadra, se marca ✗ y se explica la diferencia. «Copiar informe» g
 - Tipografía: Bricolage Grotesque (títulos) e Inter (texto).
 - Mucho blanco, áreas como tarjetas separadas con franja coral, títulos grandes y precios a la vista. Íconos lineales, sin fotos.
 - Accesibilidad: el coral solo se usa en títulos grandes, íconos y fondos con texto oscuro; para letra pequeña se usa un coral oscuro (#B8352A, contraste calculado 5,6 a 1). Marco coral visible al navegar con teclado. Usable en 360 px.
+- Uso completo con teclado: el foco nunca se pierde (al sumar se queda en el botón, al cambiar de pantalla va al título, al abrir un formulario va a su primer campo y al cerrarlo vuelve al botón que lo abrió) y los resultados de las propuestas se anuncian a los lectores de pantalla. Revisado a 360 px en las cuatro pantallas y con los tres perfiles.
 
 ## Decisiones tomadas
 
