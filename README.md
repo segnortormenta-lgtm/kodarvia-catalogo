@@ -15,6 +15,24 @@ Se actualiza sola con cada cambio subido al repositorio. Todos los datos son fic
 - **En línea:** abrir la dirección de previsualización.
 - **En local:** descargar `index.html` y `estilos.css`, dejarlos **juntos en la misma carpeta** y abrir `index.html` con doble clic en un navegador actual (Chrome, Edge, Firefox). Hace falta conexión a internet porque React, Babel y las tipografías se cargan desde internet. No hay que instalar nada.
 
+## Qué está simulado
+
+| Funcionalidad | Cómo se comporta en esta demo |
+|---|---|
+| Envío de la consulta al estudio | No hay servidor: la consulta confirmada queda guardada en el navegador. Para hacerla llegar, «Enviar por WhatsApp» abre WhatsApp con el texto ya armado (la persona elige el destinatario y lo envía ella) y «Copiar texto» la copia para pegarla donde se quiera. **Nada se envía solo.** |
+| Correos | No se envía ningún correo. |
+| Pagos y cuentas | No hay pagos, cuentas ni registro. Los precios son «desde», orientativos. |
+| Perfiles Operación, Revisor y Auditora | Se eligen en «Estoy actuando como», sin contraseña. Los permisos los aplica el motor de reglas, pero no es seguridad real. |
+| Bandeja y Editor del estudio | Muestran y cambian los datos de este navegador. En una versión real necesitarían servidor e inicio de sesión. |
+| Datos de ejemplo | Ficticios: catálogo del briefing, 4 consultas (TXE-001 a TXE-004), propuestas y un historial de 6 acciones. |
+| Fallo de guardado | Pie → «Herramientas de la demo» → «Simular fallo en el próximo guardado»: la siguiente acción no se guarda, se avisa y se puede reintentar. |
+
+## Cómo reiniciar los datos de ejemplo
+
+- **Con el botón:** pie de la página → recuadro «Tus datos» → **Restablecer datos de ejemplo** → confirmar.
+- **Borrando el localStorage** (Chrome o Edge): F12 → pestaña «Application» («Aplicación») → «Local storage» → la dirección de la página → clic derecho sobre `txerrera-catalogo` → «Delete» → recargar la página. Al no encontrar su clave, la app vuelve a cargar los datos de ejemplo. En Firefox: F12 → «Almacenamiento» → «Almacenamiento local».
+- Si existe `txerrera-catalogo:copia-v1`, es una copia de seguridad de una migración y también se puede borrar.
+
 ## Stack
 
 | Pedido en el briefing | Cómo se cumple |
