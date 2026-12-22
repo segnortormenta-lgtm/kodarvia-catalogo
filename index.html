@@ -11,36 +11,12 @@
   <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
 
   <!-- Herramientas cargadas desde internet (no hay que instalar nada) -->
-  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Estilos de Tailwind ya compilados (ver tailwind.config.js). No se descarga Tailwind al abrir la página. -->
+  <link rel="stylesheet" href="estilos.css">
   <script src="https://unpkg.com/react@18/umd/react.production.min.js" crossorigin></script>
   <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js" crossorigin></script>
   <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
 
-  <script>
-    // Colores y tipografías de la marca
-    tailwind.config = {
-      theme: {
-        extend: {
-          // Paleta del briefing de Txerrera
-          colors: {
-            tinta: '#1B1B1F',     // textos, títulos y botones principales
-            papel: '#FAFAF7',     // fondo general («mucho blanco»)
-            blanco: '#FFFFFF',    // tarjetas
-            acento: {
-              DEFAULT: '#FF5A4E', // coral intenso: acento, íconos, títulos grandes, botón confirmar
-              texto: '#B8352A',   // coral oscuro para letra pequeña sobre blanco (contraste 5,6 a 1)
-            },
-            petroleo: '#2F6F73',  // estados positivos: «Con cupo», «En tu consulta», éxito
-            mostaza: '#F2C14E',   // avisos
-          },
-          fontFamily: {
-            titulo: ['"Bricolage Grotesque"', 'system-ui', 'sans-serif'],
-            texto: ['Inter', 'system-ui', 'sans-serif']
-          }
-        }
-      }
-    };
-  </script>
   <style>
     html { scroll-behavior: smooth; scroll-padding-top: 72px; }
     body { -webkit-tap-highlight-color: transparent; }
